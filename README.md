@@ -7,9 +7,12 @@ A small, fast Markdown viewer for Windows. Double-click a `.md` file and read it
 Downlook is not meant to be started from its exe file. Instead, let Windows Explorer open your `.md` files with it:
 
 1. Put `Downlook.exe` in a folder where it can stay.
-2. Right-click a `.md` file and choose **Open with > Choose another app**.
-3. Select `Downlook.exe`. If it is not in the list, choose **Choose an app on your PC** and find it.
-4. Click **Always**.
+2. Start it once and click **Register Downlook** on the page that opens.
+3. Windows Settings opens. Choose Downlook for `.md`.
+
+<!-- register buttons -->
+
+Windows does not let a program make itself the default, so step 3 is up to you. Registering only affects your own user account and needs no administrator rights.
 
 From then on, just double-click a `.md` file. Press `Esc` to close it.
 

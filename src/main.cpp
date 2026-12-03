@@ -14,6 +14,7 @@
 #include "WebView2.h"
 #include "md4c-html.h"
 #include "copy.h"
+#include "install.h"
 #include "toc.h"
 
 using namespace Microsoft::WRL;
@@ -22,6 +23,7 @@ namespace fs = std::filesystem;
 static const wchar_t* kHost = L"https://doc.example/";
 static const UINT kFolderChanged = WM_APP + 1;
 static const UINT kRevealFile = WM_APP + 2;
+static const UINT kRegister = WM_APP + 3;
 static fs::path g_file;  // empty: the built-in README is shown
 static bool g_dark;
 static std::string g_html;
@@ -99,6 +101,10 @@ static bool Render() {
     md_html(md.data(), (MD_SIZE)md.size(),
         [](const MD_CHAR* s, MD_SIZE n, void* p) { static_cast<std::string*>(p)->append(s, n); },
         &body, MD_DIALECT_GITHUB | MD_FLAG_LATEXMATHSPANS, MD_HTML_FLAG_SKIP_UTF8_BOM);
+    if (g_file.empty()) {
+        static const std::string mark = "<!-- register buttons -->";
+        if (size_t at = body.find(mark); at != std::string::npos) body.replace(at, mark.size(), install::Html());
+    }
     std::string links = toc::Build(body);
     body = copybutton::Add(body);
     g_html = head;
@@ -194,6 +200,18 @@ static void ShowNotices() {
     std::string text = Resource(10);
     std::ofstream(file, std::ios::binary).write(text.data(), text.size());
     ShellExecuteW(g_wnd, L"open", file.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+static void ChangeRegistration(bool add) {
+    if (!add) {
+        install::Unregister();
+    } else if (!install::Register()) {
+        MessageBoxW(g_wnd, L"Downlook could not be registered.", L"Downlook", MB_ICONERROR);
+    } else if (!GetEnvironmentVariableW(L"MDV_BENCH", nullptr, 0)) {
+        ShellExecuteW(g_wnd, L"open", L"ms-settings:defaultapps?registeredAppUser=Downlook", nullptr, nullptr, SW_SHOWNORMAL);
+    }
+    Render();
+    g_view->Reload();
 }
 
 static void SavePlacement() {
@@ -408,6 +426,9 @@ static void SetupView() {
                 if (user && !wcscmp(uri, kTogglePage)) ToggleIndex();
                 else if (user && (!wcscmp(uri, L"https://doc.example/LICENSE") ||
                                   !wcscmp(uri, L"https://doc.example/THIRD_PARTY_NOTICES.txt"))) ShowNotices();  // links in the built-in README
+                // Only the built-in page may do this, never a document
+                else if (user && g_file.empty() && !wcscmp(uri, L"https://doc.example/__register__")) PostMessageW(g_wnd, kRegister, 1, 0);
+                else if (user && g_file.empty() && !wcscmp(uri, L"https://doc.example/__unregister__")) PostMessageW(g_wnd, kRegister, 0, 0);
                 else if (user && !wcsncmp(uri, kCopyPage, copy)) CopyCode(uri + copy);
                 else if (user && !p.empty()) PostMessageW(g_wnd, kRevealFile, 0, (LPARAM)new fs::path(p));
                 else if (user) OpenExternal(uri);
@@ -476,6 +497,9 @@ static LRESULT CALLBACK WndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_SIZE:
         if (g_controller) g_controller->put_Bounds({0, 0, LOWORD(lp), HIWORD(lp)});
         return 0;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) != WA_INACTIVE && g_file.empty() && g_view) SetTimer(w, 1, 100, nullptr);  // back from Settings
+        break;
     case kFolderChanged:
         SetTimer(w, 1, 100, nullptr);  // wait until writing settles
         return 0;
@@ -484,6 +508,9 @@ static LRESULT CALLBACK WndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         RevealFile(*p);
         return 0;
     }
+    case kRegister:
+        ChangeRegistration(wp != 0);
+        return 0;
     case WM_TIMER: {
         KillTimer(w, wp);
         if (wp == 2) {

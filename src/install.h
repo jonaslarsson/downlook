@@ -1,0 +1,99 @@
+#pragma once
+#include <windows.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <string>
+
+// Registers Downlook with Windows for the current user, so that it can be chosen as the
+// default app. Windows only lets the user make the final choice, in Settings.
+namespace install {
+
+inline const wchar_t* kProgId = L"Downlook.md";
+inline const wchar_t* kExtensions[] = {L".md", L".markdown", L".mdown", L".mkd"};
+
+inline std::wstring ExePath() {
+    std::wstring s(32768, 0);
+    s.resize(GetModuleFileNameW(nullptr, s.data(), (DWORD)s.size()));
+    return s;
+}
+
+inline std::wstring Command() { return L"\"" + ExePath() + L"\" \"%1\""; }
+
+inline bool Set(const std::wstring& key, PCWSTR name, const std::wstring& value) {
+    return !RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), name, REG_SZ, value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t)));
+}
+
+enum class State { No, Yes, OtherLocation };
+
+inline State GetState() {
+    std::wstring cmd(33000, 0);
+    DWORD size = (DWORD)(cmd.size() * sizeof(wchar_t));
+    if (RegGetValueW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + kProgId + L"\\shell\\open\\command").c_str(),
+                     nullptr, RRF_RT_REG_SZ, nullptr, cmd.data(), &size)) return State::No;
+    return _wcsicmp(cmd.c_str(), Command().c_str()) ? State::OtherLocation : State::Yes;
+}
+
+inline bool Register() {
+    const std::wstring prog = std::wstring(L"Software\\Classes\\") + kProgId, caps = L"Software\\Downlook\\Capabilities";
+    const std::wstring icon = L"\"" + ExePath() + L"\",0";
+    bool ok = Set(prog, nullptr, L"Markdown document") && Set(prog + L"\\DefaultIcon", nullptr, icon) &&
+              Set(prog + L"\\shell\\open\\command", nullptr, Command()) &&
+              Set(caps, L"ApplicationName", L"Downlook") && Set(caps, L"ApplicationIcon", icon) &&
+              Set(caps, L"ApplicationDescription", L"A small, fast Markdown viewer");
+    for (auto e : kExtensions)
+        ok = ok && Set(caps + L"\\FileAssociations", e, kProgId) &&
+             Set(std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids", kProgId, L"");
+    ok = ok && Set(L"Software\\RegisteredApplications", L"Downlook", caps);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return ok;
+}
+
+inline void Unregister() {
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", L"Downlook");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Downlook\\Capabilities");
+    for (auto e : kExtensions)
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids").c_str(), kProgId);
+    RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + kProgId).c_str());
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+
+inline std::string Escape(const std::wstring& w) {
+    std::string s(WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr), 0), out;
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), (int)s.size(), nullptr, nullptr);
+    for (char c : s) out += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '&' ? "&amp;" : std::string(1, c);
+    return out;
+}
+
+// Asks Windows which program opens .md files, so this is what a double-click really does.
+inline std::string CurrentProgram() {
+    auto ask = [](ASSOCSTR what) {
+        wchar_t s[2048];
+        DWORD n = ARRAYSIZE(s);
+        return SUCCEEDED(AssocQueryStringW(ASSOCF_NONE, what, L".md", L"open", s, &n)) ? std::wstring(s) : std::wstring();
+    };
+    std::wstring exe = ask(ASSOCSTR_EXECUTABLE);
+    if (exe.empty()) exe = ask(ASSOCSTR_FRIENDLYAPPNAME);  // store apps have no exe path
+    if (exe.empty() || !_wcsicmp(PathFindFileNameW(exe.c_str()), L"OpenWith.exe"))
+        return "<p>No program is chosen for <code>.md</code> files.</p>";
+    if (!_wcsicmp(exe.c_str(), ExePath().c_str()))
+        return "<p>&#10003; <code>.md</code> files open with this copy of Downlook:<br><code>" + Escape(exe) + "</code></p>";
+    return "<p><code>.md</code> files now open with:<br><code>" + Escape(exe) + "</code></p>";
+}
+
+// The status and buttons on the built-in page.
+inline std::string Html() {
+    const std::string now = "<h3>Status</h3>" + CurrentProgram();
+    const char* reg = "<a class=\"mdv-button\" href=\"/__register__\">";
+    const char* del = " <a class=\"mdv-button\" href=\"/__unregister__\">Remove registration</a>";
+    switch (GetState()) {
+    case State::Yes:
+        return now + std::string("<p>&#10003; Downlook is registered in Windows.</p><p>") + reg + "Open Windows Settings</a>" + del + "</p>"
+               "<p>If you remove the registration, Windows may open .md files with another program. You can choose which one in Windows Settings.</p>";
+    case State::OtherLocation:
+        return now + std::string("<p>Downlook is registered in Windows from another folder.</p><p>") + reg + "Use this copy instead</a>" + del + "</p>";
+    default:
+        return now + std::string("<p>") + reg + "Register Downlook</a></p>";
+    }
+}
+
+}  // namespace install

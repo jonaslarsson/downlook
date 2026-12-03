@@ -67,3 +67,5 @@ pre.front-matter{font-size:.8em;opacity:.75;white-space:pre-wrap}
 .math-display{overflow-x:auto;overflow-y:hidden;margin-top:16px;margin-bottom:16px}
 math{font-size:1.1em}
 .math-error{color:#cf222e;font-family:Consolas,monospace;white-space:pre-wrap}
+.mdv-button{display:inline-block;padding:6px 14px;margin:0 6px 4px 0;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--fg);text-decoration:none}
+.mdv-button:hover{background:var(--line)}
