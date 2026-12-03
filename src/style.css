@@ -1,0 +1,69 @@
+:root{color-scheme:light dark;--fg:#1f2328;--bg:#fff;--soft:#f3f4f6;--line:#d1d5db;--link:#0969da}
+@media(prefers-color-scheme:dark){:root{--fg:#e6e6e6;--bg:#1e1e1e;--soft:#2a2a2a;--line:#444;--link:#58a6ff}}
+body{font:16px/1.6 "Segoe UI",sans-serif;color:var(--fg);background:var(--bg);max-width:860px;margin:0 auto;padding:28px 36px}
+h1,h2{border-bottom:1px solid var(--line);padding-bottom:.25em}a{color:var(--link)}
+code,pre{font-family:"Cascadia Mono",Consolas,monospace;font-size:.9em;background:var(--soft);border-radius:5px}
+code{padding:.15em .35em}pre{padding:14px;overflow:auto;line-height:1.45}pre code{padding:0;font-size:1em}
+table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid var(--line);padding:6px 12px}th{background:var(--soft)}
+blockquote{border-left:4px solid var(--line);margin-left:0;padding-left:16px;opacity:.85}img{max-width:100%}
+hr{border:0;border-top:1px solid var(--line)}li.task-list-item{list-style:none}
+div[class^="admonition-"]{--c:#0969da;border-left:4px solid var(--c);border-radius:5px;padding:8px 16px;margin:16px 0;background:color-mix(in srgb,var(--c) 8%,transparent)}
+div[class^="admonition-"]>:last-child{margin-bottom:0}
+p.admonition-title{margin:0;display:block;font-weight:600;color:var(--c);text-transform:capitalize}
+.admonition-title+p{margin-top:4px}
+div.admonition-tip{--c:#1a7f37}div.admonition-important{--c:#8250df}div.admonition-warning{--c:#9a6700}div.admonition-caution{--c:#cf222e}
+@media(prefers-color-scheme:dark){div[class^="admonition-"]{--c:#58a6ff}div.admonition-tip{--c:#3fb950}div.admonition-important{--c:#a371f7}div.admonition-warning{--c:#d29922}div.admonition-caution{--c:#f85149}}
+pre code.hljs{display:block;overflow-x:auto;padding:1em}code.hljs{padding:3px 5px}/*!
+  Theme: GitHub
+  Description: Light theme as seen on github.com
+  Author: github.com
+  Maintainer: @Hirse
+  Updated: 2021-05-15
+
+  Outdated base version: https://github.com/primer/github-syntax-light
+  Current colors taken from GitHub's CSS
+*/.hljs{color:#24292e;background:#fff}.hljs-doctag,.hljs-keyword,.hljs-meta .hljs-keyword,.hljs-template-tag,.hljs-template-variable,.hljs-type,.hljs-variable.language_{color:#d73a49}.hljs-title,.hljs-title.class_,.hljs-title.class_.inherited__,.hljs-title.function_{color:#6f42c1}.hljs-attr,.hljs-attribute,.hljs-literal,.hljs-meta,.hljs-number,.hljs-operator,.hljs-selector-attr,.hljs-selector-class,.hljs-selector-id,.hljs-variable{color:#005cc5}.hljs-meta .hljs-string,.hljs-regexp,.hljs-string{color:#032f62}.hljs-built_in,.hljs-symbol{color:#e36209}.hljs-code,.hljs-comment,.hljs-formula{color:#6a737d}.hljs-name,.hljs-quote,.hljs-selector-pseudo,.hljs-selector-tag{color:#22863a}.hljs-subst{color:#24292e}.hljs-section{color:#005cc5;font-weight:700}.hljs-bullet{color:#735c0f}.hljs-emphasis{color:#24292e;font-style:italic}.hljs-strong{color:#24292e;font-weight:700}.hljs-addition{color:#22863a;background-color:#f0fff4}.hljs-deletion{color:#b31d28;background-color:#ffeef0}
+@media(prefers-color-scheme:dark){
+pre code.hljs{display:block;overflow-x:auto;padding:1em}code.hljs{padding:3px 5px}/*!
+  Theme: GitHub Dark
+  Description: Dark theme as seen on github.com
+  Author: github.com
+  Maintainer: @Hirse
+  Updated: 2021-05-15
+
+  Outdated base version: https://github.com/primer/github-syntax-dark
+  Current colors taken from GitHub's CSS
+*/.hljs{color:#c9d1d9;background:#0d1117}.hljs-doctag,.hljs-keyword,.hljs-meta .hljs-keyword,.hljs-template-tag,.hljs-template-variable,.hljs-type,.hljs-variable.language_{color:#ff7b72}.hljs-title,.hljs-title.class_,.hljs-title.class_.inherited__,.hljs-title.function_{color:#d2a8ff}.hljs-attr,.hljs-attribute,.hljs-literal,.hljs-meta,.hljs-number,.hljs-operator,.hljs-selector-attr,.hljs-selector-class,.hljs-selector-id,.hljs-variable{color:#79c0ff}.hljs-meta .hljs-string,.hljs-regexp,.hljs-string{color:#a5d6ff}.hljs-built_in,.hljs-symbol{color:#ffa657}.hljs-code,.hljs-comment,.hljs-formula{color:#8b949e}.hljs-name,.hljs-quote,.hljs-selector-pseudo,.hljs-selector-tag{color:#7ee787}.hljs-subst{color:#c9d1d9}.hljs-section{color:#1f6feb;font-weight:700}.hljs-bullet{color:#f2cc60}.hljs-emphasis{color:#c9d1d9;font-style:italic}.hljs-strong{color:#c9d1d9;font-weight:700}.hljs-addition{color:#aff5b4;background-color:#033a16}.hljs-deletion{color:#ffdcd7;background-color:#67060c}}
+pre code.hljs{padding:0;background:none;overflow:visible}
+/* Index sidebar */
+#mdv-toc,#mdv-toggle{position:fixed;font:14px/1.4 "Segoe UI",sans-serif;z-index:10}
+#mdv-toggle{top:8px;left:10px;padding:4px 9px;border-radius:5px;text-decoration:none;color:var(--fg);background:var(--bg);z-index:11}
+#mdv-toggle:hover{background:var(--line)}
+#mdv-toc{display:none;top:0;bottom:0;left:0;width:250px;box-sizing:border-box;padding:46px 8px 20px;overflow-y:auto;background:var(--soft);border-right:1px solid var(--line);scroll-target-group:auto;overscroll-behavior:contain}
+#mdv-toc a{display:block;padding:4px 8px;border-radius:4px;color:var(--fg);text-decoration:none;overflow-wrap:anywhere}
+#mdv-toc a:hover{background:var(--line)}
+#mdv-toc a:target-current{color:var(--link);font-weight:600;background:color-mix(in srgb,var(--link) 12%,transparent)}
+#mdv-toc .l2{padding-left:20px}#mdv-toc .l3{padding-left:34px}#mdv-toc .l4{padding-left:48px}#mdv-toc .l5{padding-left:62px}#mdv-toc .l6{padding-left:76px}
+@media screen{
+html.toc #mdv-toc{display:block}
+html.toc #mdv-toggle{background:none}
+html.toc #mdv-toc~main{margin-left:250px}
+}
+@media print{#mdv-toggle{display:none}}
+main{display:block}
+main>*{max-width:860px;margin-left:auto;margin-right:auto}
+body{max-width:none;padding:0}
+main{padding:28px 48px}
+pre.front-matter{font-size:.8em;opacity:.75;white-space:pre-wrap}
+.mermaid-diagram{text-align:center;overflow-x:auto;margin-top:16px;margin-bottom:16px}
+.mermaid-error{color:#cf222e;white-space:pre-wrap;font-size:.9em}
+/* Copy buttons */
+.mdv-code{position:relative}
+.mdv-copy{position:absolute;top:6px;right:6px;padding:2px 9px;font:12px/1.5 "Segoe UI",sans-serif;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:5px;text-decoration:none;opacity:0;user-select:none}
+.mdv-code:hover>.mdv-copy,.mdv-copy:focus-visible{opacity:1}
+.mdv-copy:hover{background:var(--line)}
+@media print{.mdv-copy{display:none}}
+/* Math */
+.math-display{overflow-x:auto;overflow-y:hidden;margin-top:16px;margin-bottom:16px}
+math{font-size:1.1em}
+.math-error{color:#cf222e;font-family:Consolas,monospace;white-space:pre-wrap}
