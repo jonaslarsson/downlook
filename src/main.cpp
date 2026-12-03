@@ -204,11 +204,12 @@ static void ShowNotices() {
 
 static void ChangeRegistration(bool add) {
     if (!add) {
-        install::Unregister();
-    } else if (!install::Register()) {
+        install::Unregister(HKEY_CURRENT_USER);
+    } else if (!install::ForAllUsers() && !install::Register(HKEY_CURRENT_USER)) {
         MessageBoxW(g_wnd, L"Downlook could not be registered.", L"Downlook", MB_ICONERROR);
     } else if (!GetEnvironmentVariableW(L"MDV_BENCH", nullptr, 0)) {
-        ShellExecuteW(g_wnd, L"open", L"ms-settings:defaultapps?registeredAppUser=Downlook", nullptr, nullptr, SW_SHOWNORMAL);
+        ShellExecuteW(g_wnd, L"open", install::ForAllUsers() ? L"ms-settings:defaultapps?registeredAppMachine=Downlook"
+                                                             : L"ms-settings:defaultapps?registeredAppUser=Downlook", nullptr, nullptr, SW_SHOWNORMAL);
     }
     Render();
     g_view->Reload();
@@ -540,6 +541,17 @@ static LRESULT CALLBACK WndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     int argc; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::error_code ec;
+    // Used by the installer
+    if (argc == 2 && !wcscmp(argv[1], L"--register")) return install::Register(HKEY_CURRENT_USER) ? 0 : 1;
+    if (argc == 2 && !wcscmp(argv[1], L"--register-all")) return install::Register(HKEY_LOCAL_MACHINE) ? 0 : 1;
+    if (argc == 2 && !wcscmp(argv[1], L"--unregister")) {
+        if (install::GetState(HKEY_CURRENT_USER) == install::State::Yes) install::Unregister(HKEY_CURRENT_USER);  // leave other copies alone
+        return 0;
+    }
+    if (argc == 2 && !wcscmp(argv[1], L"--unregister-all")) {
+        if (install::GetState(HKEY_LOCAL_MACHINE) == install::State::Yes) install::Unregister(HKEY_LOCAL_MACHINE);
+        return 0;
+    }
     if (argc > 1) g_file = fs::absolute(argv[1], ec).lexically_normal();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

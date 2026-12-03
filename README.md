@@ -4,15 +4,24 @@ A small, fast Markdown viewer for Windows. Double-click a `.md` file and read it
 
 ## Getting started
 
-Downlook is not meant to be started from its exe file. Instead, let Windows Explorer open your `.md` files with it:
+Downlook is not meant to be started from its exe file. Instead, let Windows Explorer open your `.md` files with it.
 
-1. Put `Downlook.exe` in a folder where it can stay.
-2. Start it once and click **Register Downlook** on the page that opens.
+Get it from [Releases](https://github.com/jonaslarsson/downlook/releases). There are two versions:
+
+- **Setup:** installs Downlook just for you, or for all users in Program Files. Only the second one needs administrator rights. Includes an uninstaller.
+- **Portable:** a zip file. Extract it to a folder where it can stay, and start `Downlook.exe` from there, not from inside the zip.
+
+The files are not digitally signed, so Windows may show a warning the first time. Click **More info > Run anyway** if you trust the download.
+
+Then make it the default:
+
+1. Start Downlook once.
+2. Click the button to register Downlook, or to open Windows Settings if it is already registered.
 3. Windows Settings opens. Choose Downlook for `.md`.
 
 <!-- register buttons -->
 
-Windows does not let a program make itself the default, so step 3 is up to you. Registering only affects your own user account and needs no administrator rights.
+Windows does not let a program make itself the default, so step 3 is up to you. The register button only affects your own user account and needs no administrator rights.
 
 From then on, just double-click a `.md` file. Press `Esc` to close it.
 
@@ -48,6 +57,8 @@ Starting Downlook without a file shows this page.
 Open `Downlook.vcxproj` in Visual Studio 2026 and build the x64 Release version. The libraries are included.
 
 Downlook needs the WebView2 runtime, which is included with Windows 11.
+
+To make the release files, run `tools\make-release.ps1`. It also needs [NSIS](https://nsis.sourceforge.io).
 
 ## License
 

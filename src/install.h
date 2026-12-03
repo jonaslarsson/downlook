@@ -4,7 +4,8 @@
 #include <shlwapi.h>
 #include <string>
 
-// Registers Downlook with Windows for the current user, so that it can be chosen as the
+// Registers Downlook with Windows for the current user (HKEY_CURRENT_USER) or for all users
+// (HKEY_LOCAL_MACHINE, needs administrator rights), so that it can be chosen as the
 // default app. Windows only lets the user make the final choice, in Settings.
 namespace install {
 
@@ -19,41 +20,41 @@ inline std::wstring ExePath() {
 
 inline std::wstring Command() { return L"\"" + ExePath() + L"\" \"%1\""; }
 
-inline bool Set(const std::wstring& key, PCWSTR name, const std::wstring& value) {
-    return !RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), name, REG_SZ, value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t)));
+inline bool Set(HKEY root, const std::wstring& key, PCWSTR name, const std::wstring& value) {
+    return !RegSetKeyValueW(root, key.c_str(), name, REG_SZ, value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t)));
 }
 
 enum class State { No, Yes, OtherLocation };
 
-inline State GetState() {
+inline State GetState(HKEY root) {
     std::wstring cmd(33000, 0);
     DWORD size = (DWORD)(cmd.size() * sizeof(wchar_t));
-    if (RegGetValueW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + kProgId + L"\\shell\\open\\command").c_str(),
+    if (RegGetValueW(root, (std::wstring(L"Software\\Classes\\") + kProgId + L"\\shell\\open\\command").c_str(),
                      nullptr, RRF_RT_REG_SZ, nullptr, cmd.data(), &size)) return State::No;
     return _wcsicmp(cmd.c_str(), Command().c_str()) ? State::OtherLocation : State::Yes;
 }
 
-inline bool Register() {
+inline bool Register(HKEY root) {
     const std::wstring prog = std::wstring(L"Software\\Classes\\") + kProgId, caps = L"Software\\Downlook\\Capabilities";
     const std::wstring icon = L"\"" + ExePath() + L"\",0";
-    bool ok = Set(prog, nullptr, L"Markdown document") && Set(prog + L"\\DefaultIcon", nullptr, icon) &&
-              Set(prog + L"\\shell\\open\\command", nullptr, Command()) &&
-              Set(caps, L"ApplicationName", L"Downlook") && Set(caps, L"ApplicationIcon", icon) &&
-              Set(caps, L"ApplicationDescription", L"A small, fast Markdown viewer");
+    bool ok = Set(root, prog, nullptr, L"Markdown document") && Set(root, prog + L"\\DefaultIcon", nullptr, icon) &&
+              Set(root, prog + L"\\shell\\open\\command", nullptr, Command()) &&
+              Set(root, caps, L"ApplicationName", L"Downlook") && Set(root, caps, L"ApplicationIcon", icon) &&
+              Set(root, caps, L"ApplicationDescription", L"A small, fast Markdown viewer");
     for (auto e : kExtensions)
-        ok = ok && Set(caps + L"\\FileAssociations", e, kProgId) &&
-             Set(std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids", kProgId, L"");
-    ok = ok && Set(L"Software\\RegisteredApplications", L"Downlook", caps);
+        ok = ok && Set(root, caps + L"\\FileAssociations", e, kProgId) &&
+             Set(root, std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids", kProgId, L"");
+    ok = ok && Set(root, L"Software\\RegisteredApplications", L"Downlook", caps);
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     return ok;
 }
 
-inline void Unregister() {
-    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", L"Downlook");
-    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Downlook\\Capabilities");
+inline void Unregister(HKEY root) {
+    RegDeleteKeyValueW(root, L"Software\\RegisteredApplications", L"Downlook");
+    RegDeleteTreeW(root, L"Software\\Downlook\\Capabilities");
     for (auto e : kExtensions)
-        RegDeleteKeyValueW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids").c_str(), kProgId);
-    RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + kProgId).c_str());
+        RegDeleteKeyValueW(root, (std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids").c_str(), kProgId);
+    RegDeleteTreeW(root, (std::wstring(L"Software\\Classes\\") + kProgId).c_str());
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
@@ -80,12 +81,19 @@ inline std::string CurrentProgram() {
     return "<p><code>.md</code> files now open with:<br><code>" + Escape(exe) + "</code></p>";
 }
 
+// True if this copy was registered for all users by the installer.
+inline bool ForAllUsers() {
+    return GetState(HKEY_CURRENT_USER) == State::No && GetState(HKEY_LOCAL_MACHINE) == State::Yes;
+}
+
 // The status and buttons on the built-in page.
 inline std::string Html() {
     const std::string now = "<h3>Status</h3>" + CurrentProgram();
     const char* reg = "<a class=\"mdv-button\" href=\"/__register__\">";
     const char* del = " <a class=\"mdv-button\" href=\"/__unregister__\">Remove registration</a>";
-    switch (GetState()) {
+    if (ForAllUsers())
+        return now + std::string("<p>&#10003; Downlook is installed for all users.</p><p>") + reg + "Open Windows Settings</a></p>";
+    switch (GetState(HKEY_CURRENT_USER)) {
     case State::Yes:
         return now + std::string("<p>&#10003; Downlook is registered in Windows.</p><p>") + reg + "Open Windows Settings</a>" + del + "</p>"
                "<p>If you remove the registration, Windows may open .md files with another program. You can choose which one in Windows Settings.</p>";
