@@ -22,7 +22,7 @@ namespace fs = std::filesystem;
 static const wchar_t* kHost = L"https://doc.example/";
 static const UINT kFolderChanged = WM_APP + 1;
 static const UINT kRevealFile = WM_APP + 2;
-static fs::path g_file;
+static fs::path g_file;  // empty: the built-in README is shown
 static bool g_dark;
 static std::string g_html;
 static HWND g_wnd;
@@ -33,6 +33,7 @@ static ComPtr<ICoreWebView2> g_view;
 
 static const wchar_t* kTogglePage = L"https://doc.example/__toggle_index__";
 static const wchar_t* kCopyPage = L"https://doc.example/__copy__/";
+static const wchar_t* kReadmePage = L"https://doc.example/__readme__";
 static const wchar_t* kRegKey = L"Software\\Downlook";
 static bool g_toc = true;
 
@@ -81,9 +82,15 @@ static std::string TakeFrontMatter(std::string& md) {
 // Returns false if the file could not be read.
 static bool Render() {
     static const std::string head = kHead + Resource(9) + Resource(1) + "</style></head><body>";
-    std::ifstream in(g_file, std::ios::binary);
-    bool ok = in.is_open();
-    std::string md{std::istreambuf_iterator<char>(in), {}};
+    std::string md;
+    bool ok = true;
+    if (g_file.empty()) {
+        md = Resource(11);
+    } else {
+        std::ifstream in(g_file, std::ios::binary);
+        ok = in.is_open();
+        md.assign(std::istreambuf_iterator<char>(in), {});
+    }
     if (!ok) {
         if (!g_html.empty()) return false;  // keep showing the last good version
         md = "# Could not open the file";
@@ -319,8 +326,8 @@ static void SetFile(const fs::path& file) {
     static std::set<std::wstring> watched;
     g_file = file;
     g_html.clear();
-    SetWindowTextW(g_wnd, g_file.filename().c_str());
-    if (watched.insert(g_file.parent_path()).second) {
+    SetWindowTextW(g_wnd, g_file.empty() ? L"Downlook" : g_file.filename().c_str());
+    if (!g_file.empty() && watched.insert(g_file.parent_path()).second) {
         auto* folder = new fs::path(g_file.parent_path());
         if (HANDLE h = CreateThread(nullptr, 0, WatchFolder, folder, 0, nullptr)) CloseHandle(h);
     }
@@ -386,8 +393,12 @@ static void SetupView() {
             BOOL user = FALSE; a->get_IsUserInitiated(&user);
             fs::path p = LocalFile(uri);
             std::error_code ec;
-            if (!p.empty() && !_wcsicmp(p.c_str(), g_file.c_str())) {
+            bool readme = !std::wstring(uri).substr(0, wcscspn(uri, L"?#")).compare(kReadmePage);
+            if (readme ? g_file.empty() : !p.empty() && !_wcsicmp(p.c_str(), g_file.c_str())) {
                 // reload, or a link within the page
+            } else if (readme) {
+                SetFile({});
+                UpdateScriptSetting();
             } else if (IsMarkdown(p) && fs::is_regular_file(p, ec)) {
                 SetFile(p);
                 UpdateScriptSetting();
@@ -395,6 +406,8 @@ static void SetupView() {
                 a->put_Cancel(TRUE);
                 size_t copy = wcslen(kCopyPage);
                 if (user && !wcscmp(uri, kTogglePage)) ToggleIndex();
+                else if (user && (!wcscmp(uri, L"https://doc.example/LICENSE") ||
+                                  !wcscmp(uri, L"https://doc.example/THIRD_PARTY_NOTICES.txt"))) ShowNotices();  // links in the built-in README
                 else if (user && !wcsncmp(uri, kCopyPage, copy)) CopyCode(uri + copy);
                 else if (user && !p.empty()) PostMessageW(g_wnd, kRevealFile, 0, (LPARAM)new fs::path(p));
                 else if (user) OpenExternal(uri);
@@ -455,7 +468,7 @@ static void SetupView() {
             return S_OK;
         }).Get(), &t);
     Stage("navigate");
-    g_view->Navigate(FileUrl(g_file).c_str());
+    g_view->Navigate(g_file.empty() ? kReadmePage : FileUrl(g_file).c_str());
 }
 
 static LRESULT CALLBACK WndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
@@ -499,9 +512,8 @@ static LRESULT CALLBACK WndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     int argc; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argc < 2) { MessageBoxW(nullptr, L"Open a .md file with this program.", L"Downlook", MB_OK); return 1; }
     std::error_code ec;
-    g_file = fs::absolute(argv[1], ec).lexically_normal();
+    if (argc > 1) g_file = fs::absolute(argv[1], ec).lexically_normal();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
@@ -516,7 +528,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     wc.hbrBackground = CreateSolidBrush(g_dark ? RGB(30, 30, 30) : RGB(255, 255, 255));
     RegisterClassW(&wc);
     UINT dpi = GetDpiForSystem();
-    g_wnd = CreateWindowW(wc.lpszClassName, g_file.filename().c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    g_wnd = CreateWindowW(wc.lpszClassName, L"Downlook", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
         MulDiv(1200, dpi, 96), MulDiv(800, dpi, 96), nullptr, nullptr, inst, nullptr);
     DwmSetWindowAttribute(g_wnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     ShowPlaced(show); UpdateWindow(g_wnd);

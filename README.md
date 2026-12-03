@@ -2,6 +2,17 @@
 
 A small, fast Markdown viewer for Windows. Double-click a `.md` file and read it, as easily as opening a photo.
 
+## Getting started
+
+Downlook is not meant to be started from its exe file. Instead, let Windows Explorer open your `.md` files with it:
+
+1. Put `Downlook.exe` in a folder where it can stay.
+2. Right-click a `.md` file and choose **Open with > Choose another app**.
+3. Select `Downlook.exe`. If it is not in the list, choose **Choose an app on your PC** and find it.
+4. Click **Always**.
+
+From then on, just double-click a `.md` file. Press `Esc` to close it.
+
 ## Features
 
 - GitHub-style Markdown: tables, task lists, footnotes and note boxes
@@ -21,17 +32,19 @@ Scripts inside documents and images from the web are blocked.
 |---|---|
 | `Esc` | Close |
 | `F9` | Show or hide the index |
+| `Ctrl` + `F` | Find |
+| `Ctrl` + `+` / `-` / `0` | Zoom in / out / reset |
+| `Alt` + `Left` / `Right` | Back / forward |
+| `Ctrl` + `P` | Print |
 | `F1` | Show licenses |
+
+Starting Downlook without a file shows this page.
 
 ## Build
 
 Open `Downlook.vcxproj` in Visual Studio 2026 and build the x64 Release version. The libraries are included.
 
 Downlook needs the WebView2 runtime, which is included with Windows 11.
-
-## Set as the default viewer
-
-Right-click a `.md` file, choose **Open with > Choose another app**, select `Downlook.exe` and click **Always**.
 
 ## License
 

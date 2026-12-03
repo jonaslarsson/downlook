@@ -8,3 +8,4 @@
 8 RCDATA "math-render.js"
 9 RCDATA "../third_party/temml/temml.css"
 10 RCDATA "../THIRD_PARTY_NOTICES.txt"
+11 RCDATA "../README.md"
