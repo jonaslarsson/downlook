@@ -1,0 +1,18 @@
+diff --git a/src/server.cpp b/src/server.cpp
+index 3f2a1c4..8b9d0e2 100644
+--- a/src/server.cpp
++++ b/src/server.cpp
+@@ -12,9 +12,12 @@ bool Server::Start() {
+     if (!LoadSettings())
+         return false;
+-    Connect(settings.host, settings.port);
++    for (int attempt = 1; attempt <= 3; attempt++) {
++        if (Connect(settings.host, settings.port))
++            break;
++        Log::Info("Retrying in 5 seconds");
++        Sleep(5000);
++    }
+     Listen(settings.listen);
+-    return true;
++    return IsConnected();
+ }

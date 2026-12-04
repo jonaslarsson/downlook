@@ -1,0 +1,9 @@
+Changes
+=======
+
+2.4.1
+  - Retries the database connection three times
+  - Fixed slow reports
+
+2.4.0
+  - Added search

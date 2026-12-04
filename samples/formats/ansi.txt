@@ -1,0 +1,2 @@
+Saved in the old Windows code page (Windows-1252), not UTF-8.
+Swedish letters: å ä ö Å Ä Ö, and a euro sign: €

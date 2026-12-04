@@ -1,0 +1,18 @@
+# An example TOML file
+title = "Example project"
+version = "0.3.0"
+released = 2026-12-04
+
+[owner]
+name = "Anna Svensson"
+
+[database]
+enabled = true
+ports = [8000, 8001, 8002]
+timeout = 30.5
+
+[[plugins]]
+name = "export"
+
+[[plugins]]
+name = "search"

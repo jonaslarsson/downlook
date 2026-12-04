@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An example XML file -->
+<window title="Example" width="1200" height="800">
+  <toolbar>
+    <button id="open" label="Open" shortcut="Ctrl+O"/>
+    <button id="print" label="Print" shortcut="Ctrl+P"/>
+  </toolbar>
+  <panel side="left" width="250">
+    <list source="recent-files"/>
+  </panel>
+  <text><![CDATA[Text with <tags> that is not XML]]></text>
+</window>

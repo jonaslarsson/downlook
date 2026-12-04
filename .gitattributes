@@ -1,0 +1,3 @@
+samples/formats/utf16.txt -text
+samples/formats/binary.dat -text
+samples/formats/ansi.txt -text

@@ -1,0 +1,1 @@
+{"name":"Example server","version":"2.4.1","port":8080,"debug":false,"database":{"host":"db01","port":5432,"timeoutSeconds":30.5,"options":{}},"features":["reports","export","search"],"users":[{"id":1,"name":"Anna","roles":["admin","editor"]},{"id":2,"name":"Björn","roles":[]},{"id":3,"name":"Quote \"and\" comma, inside","roles":["viewer"]}],"owner":null}

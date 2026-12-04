@@ -1,0 +1,19 @@
+# Settings for the example server
+name: Example server
+version: 2.4.1
+port: 8080
+debug: false
+
+database:
+  host: db01
+  port: 5432
+  timeout: 30.5   # seconds
+
+features:
+  - reports
+  - export
+  - search
+
+message: |
+  Welcome!
+  This text keeps its line breaks.

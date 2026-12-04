@@ -475,7 +475,7 @@ static int StripHeight(const Frame* f) { return TopMargin(f) + TabHeight(f); }
 static int TabLeft(const Frame* f) { return S(f, 8); }
 static int Overlap(const Frame* f) { return S(f, 17); }  // neighbouring tabs share their curves
 static int ButtonWidth(const Frame* f) { return S(f, 46); }
-static int ButtonHeight(const Frame* f) { return S(f, 32); }
+static int ButtonHeight(const Frame* f) { return StripHeight(f); }  // down to the page, like Windows Terminal
 
 static int ClientWidth(const Frame* f) {
     RECT r;

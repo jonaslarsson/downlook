@@ -1,0 +1,5 @@
+flowchart LR
+    A[Double-click a file] --> B{Is Downlook running?}
+    B -- Yes --> C[Open it in a tab]
+    B -- No --> D[Start Downlook]
+    D --> C

@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant E as Explorer
+    participant N as New Downlook
+    participant R as Running Downlook
+    E->>N: Open notes.md
+    N->>R: Here is a file
+    R-->>N: Got it
+    N-->>E: Done, and closes
+    R->>R: Show notes.md in a tab

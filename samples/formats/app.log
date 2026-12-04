@@ -1,0 +1,13 @@
+2026-12-04 09:00:00.120 INFO  Server starting, version 2.4.1
+2026-12-04 09:00:00.187 INFO  Reading settings from C:\ProgramData\Example\server.conf
+2026-12-04 09:00:00.240 DEBUG Cache size 512 MB, 4 worker threads
+2026-12-04 09:00:00.512 INFO  Listening on port 8080
+2026-12-04 09:00:03.004 INFO  GET /status 200 2 ms
+2026-12-04 09:00:07.391 WARN  Slow request: GET /reports/2026 took 1840 ms
+2026-12-04 09:00:12.770 INFO  GET /status 200 1 ms
+2026-12-04 09:00:15.002 ERROR Could not connect to database at db01:5432
+    at Example.Db.Connect(String host, Int32 port)
+    at Example.Server.Start()
+2026-12-04 09:00:15.010 INFO  Retrying in 5 seconds
+2026-12-04 09:00:20.018 INFO  Connected to database at db01:5432
+2026-12-04 09:00:21.300 INFO  GET /status 200 1 ms

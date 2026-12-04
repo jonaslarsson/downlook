@@ -1,0 +1,12 @@
+Shopping list
+=============
+
+  - Milk
+  - Coffee (the good kind)
+  - Kanelbullar, from the bakery on the corner
+
+Tabs	and	spaces	are	kept,
+and lines are wrapped when they are longer than the window, like this one, which goes on and on for quite a while so that it does not fit.
+
+<b>Tags</b> are shown as text, never run: <script>alert("no")</script>
+Unicode works: åäö ÅÄÖ, Ελληνικά, 日本語, emoji 🙂
