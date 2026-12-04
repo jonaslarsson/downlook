@@ -14,7 +14,8 @@ inline const wchar_t* kExtensions[] = {L".md", L".markdown", L".mdown", L".mkd"}
 inline const wchar_t* kTextProgId = L"Downlook.txt";
 // Other formats Downlook can show: offered under "Open with", never taken over
 inline const wchar_t* kTextExtensions[] = {L".txt", L".log", L".json", L".yaml", L".yml", L".toml", L".ini", L".cfg", L".conf",
-                                           L".xml", L".csv", L".tsv", L".mmd", L".mermaid", L".diff", L".patch"};
+                                           L".xml", L".csv", L".tsv", L".mmd", L".mermaid", L".diff", L".patch",
+                                           L".s19", L".s28", L".s37", L".srec", L".sx", L".mot", L".hex", L".ihex", L".ihx", L".bin"};
 
 inline std::wstring ExePath() {
     std::wstring s(32768, 0);
@@ -96,7 +97,7 @@ inline std::string CurrentProgram() {
 
 // Registrations from before Downlook could show other formats lack them.
 inline bool HasText(HKEY root) {
-    return !RegGetValueW(root, L"Software\\Downlook\\Capabilities\\FileAssociations", L".csv", RRF_RT_REG_SZ, nullptr, nullptr, nullptr);
+    return !RegGetValueW(root, L"Software\\Downlook\\Capabilities\\FileAssociations", L".s19", RRF_RT_REG_SZ, nullptr, nullptr, nullptr);
 }
 
 // True if this copy was registered for all users by the installer.

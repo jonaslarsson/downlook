@@ -19,6 +19,7 @@ namespace Gdiplus { using std::min; using std::max; }  // gdiplus.h needs them, 
 #include "WebView2.h"
 #include "md4c-html.h"
 #include "copy.h"
+#include "firmware.h"
 #include "install.h"
 #include "text.h"
 #include "toc.h"
@@ -71,6 +72,7 @@ struct Tab {
     uint64_t bom = 0;
     bool finding = false;  // the find box is open, so Esc closes it rather than the tab
     std::shared_ptr<std::atomic<bool>> stopSearch;  // set to stop the search that runs
+    std::shared_ptr<const firmware::Data> hex;      // a binary file or a firmware image, shown by hexview.js
     bool creating = false;
     std::string html;
     ComPtr<ICoreWebView2Controller> controller;
@@ -175,7 +177,7 @@ static std::string TakeFrontMatter(std::string& md) {
 }
 
 // How a file is shown, from its name. Other files are shown as text, if they look like text.
-enum class Kind { Markdown, Diagram, Table, Code, Text, Log };
+enum class Kind { Markdown, Diagram, Table, Code, Text, Log, Firmware };
 struct FileType { Kind kind = Kind::Text; const char* language = nullptr; };  // a highlight.js language for Code
 
 static bool Known(const fs::path& p, FileType* type = nullptr) {
@@ -187,6 +189,9 @@ static bool Known(const fs::path& p, FileType* type = nullptr) {
         {L".toml", {Kind::Code, "ini"}}, {L".ini", {Kind::Code, "ini"}}, {L".cfg", {Kind::Code, "ini"}},
         {L".conf", {Kind::Code, "ini"}}, {L".xml", {Kind::Code, "xml"}}, {L".diff", {Kind::Code, "diff"}},
         {L".patch", {Kind::Code, "diff"}}, {L".txt", {Kind::Text}}, {L".log", {Kind::Log}},
+        {L".s19", {Kind::Firmware, "srec"}}, {L".s28", {Kind::Firmware, "srec"}}, {L".s37", {Kind::Firmware, "srec"}},
+        {L".srec", {Kind::Firmware, "srec"}}, {L".sx", {Kind::Firmware, "srec"}}, {L".mot", {Kind::Firmware, "srec"}},
+        {L".hex", {Kind::Firmware, "ihex"}}, {L".ihex", {Kind::Firmware, "ihex"}}, {L".ihx", {Kind::Firmware, "ihex"}},
     };
     for (auto& e : types)
         if (!_wcsicmp(p.extension().c_str(), e.ext)) {
@@ -216,14 +221,85 @@ static std::string Megabytes(uintmax_t bytes) {
     return s;
 }
 
+static std::string SizeText(uint64_t bytes) {
+    char s[32];
+    if (bytes < 1024) snprintf(s, sizeof s, "%llu bytes", (unsigned long long)bytes);
+    else if (bytes < (1 << 20)) snprintf(s, sizeof s, "%.1f KB", bytes / 1024.0);
+    else snprintf(s, sizeof s, "%.1f MB", bytes / 1048576.0);
+    return s;
+}
+
+// The text of an S0 record: bytes in the Latin-1 code page.
+static std::string Latin1(const std::string& s) {
+    std::wstring w;
+    for (unsigned char c : s) w += c < 32 ? L' ' : (wchar_t)c;
+    return text::Utf8(w.data(), (int)w.size());
+}
+
+// The page for the hex view: hexview.js draws the rows, asking Downlook for the bytes it needs.
+static void ShowHex(Tab& t, const std::string& head, std::shared_ptr<const firmware::Data> d) {
+    t.hex = d;
+    std::error_code ec;
+    const auto stamp = fs::last_write_time(t.file, ec).time_since_epoch().count();
+    const firmware::Image* img = d->image.get();
+    std::string info = std::string("{\"firmware\":") + (img ? "true" : "false") + ",\"stamp\":\"" + std::to_string(stamp) + "\",\"segments\":[";
+    uint64_t total = 0;
+    for (size_t i = 0; i < d->Count(); i++) {
+        info += (i ? ",[" : "[") + std::to_string(d->Address(i)) + "," + std::to_string(d->Size(i)) + "]";
+        total += d->Size(i);
+    }
+    info += "]}";
+    t.html = head;
+    if (img) {  // the segments, in the sidebar like the index of a Markdown file
+        int digits = 8;
+        if (!img->segments.empty() && img->segments.back().address + img->segments.back().data.size() > 0x100000000ull) digits = 16;
+        std::string nav = "<div class=\"mdv-fw-info\">";
+        if (!img->header.empty()) nav += "<b>" + Escape(Latin1(img->header)) + "</b>";
+        nav += "<span>" + std::to_string(img->segments.size()) + (img->segments.size() == 1 ? " segment, " : " segments, ") + SizeText(total) + "</span>";
+        if (!img->start.empty()) nav += "<span>Start address " + Escape(img->start) + "</span>";
+        if (!img->problem.empty())
+            nav += "<span class=\"mdv-problem\">" + (img->problemLine ? "Line " + std::to_string(img->problemLine) + ": " : std::string()) + Escape(img->problem) + "</span>";
+        nav += "</div>";
+        for (size_t i = 0; i < img->segments.size(); i++) {
+            const auto& s = img->segments[i];
+            nav += "<a href=\"#\" data-seg=\"" + std::to_string(i) + "\"><b>Segment " + std::to_string(i + 1) + "</b><small>" +
+                   firmware::Hex(s.address, digits) + " &ndash; " + firmware::Hex(s.address + s.data.size() - 1, digits) +
+                   "</small><small>" + SizeText(s.data.size()) + "</small></a>";
+        }
+        t.html += "<a id=\"mdv-toggle\" href=\"/__toggle_index__\" title=\"Show or hide the segments (F9)\">&#9776;</a>"
+                  "<nav id=\"mdv-toc\">" + nav + "</nav>";
+    }
+    t.html += std::string("<main class=\"mdv-hex") + (img ? " mdv-fw" : "") + "\"><div id=\"mdv-hexhead\"></div>"
+              "<div id=\"mdv-hexview\" tabindex=\"0\"><div id=\"mdv-rows\"></div><div id=\"mdv-bar\"><div id=\"mdv-thumb\"></div></div></div></main>"
+              "<script type=\"application/json\" id=\"mdv-hex-info\">" + info + "</script></body></html>";
+}
+
+// An S-record or Intel HEX file, shown as its bytes. Returns false if it is not one, to show it as text.
+static bool RenderFirmware(Tab& t, const FileType& type, const std::string& head) {
+    std::error_code ec;
+    const uintmax_t size = fs::file_size(t.file, ec);
+    if (ec || size > (512u << 20)) return false;
+    std::ifstream in(t.file, std::ios::binary);
+    std::string s((size_t)size, 0);
+    in.read(s.data(), (std::streamsize)s.size());
+    s.resize((size_t)in.gcount());
+    auto img = std::make_shared<firmware::Image>();
+    if (!firmware::Parse(s, strcmp(type.language, "srec") ? firmware::Format::IntelHex : firmware::Format::SRecord, *img)) return false;
+    auto d = std::make_shared<firmware::Data>();
+    d->image = img;
+    ShowHex(t, head, d);
+    return true;
+}
+
 // Shows a file that is not Markdown: as text, highlighted code, a table, or a diagram (returned in md).
 // Returns true when t.html is done.
 static bool RenderOther(Tab& t, const FileType& type, const std::string& head, std::string& md, bool& ok) {
     uintmax_t size = 0;
     bool cut = false;
+    if (type.kind == Kind::Firmware && !t.source && RenderFirmware(t, type, head)) return true;
     std::error_code ec;
     const uintmax_t bytes = fs::file_size(t.file, ec);
-    if (!ec && bytes > kBigFile && (type.kind == Kind::Text || type.kind == Kind::Log || type.kind == Kind::Code)) {
+    if (!ec && bytes > kBigFile && (type.kind == Kind::Text || type.kind == Kind::Log || type.kind == Kind::Code || type.kind == Kind::Firmware)) {
         // Too big to show at once: only the start is read here, to see if it is text
         std::ifstream in(t.file, std::ios::binary);
         std::string sample(65536, 0);
@@ -244,9 +320,11 @@ static bool RenderOther(Tab& t, const FileType& type, const std::string& head, s
         if (!ok) return false;
     }
     t.binary = !text::ToUtf8(md);
-    if (t.binary) {
-        t.html = head + "<main><h1>" + Escape(text::Utf8(t.file.filename().c_str(), (int)t.file.filename().native().size())) + "</h1>"
-                 "<p>This is a binary file. Downlook can only show text files.</p></main></body></html>";
+    if (t.binary) {  // shown as a hex dump
+        auto d = std::make_shared<firmware::Data>();
+        d->file = t.file;
+        d->fileSize = fs::file_size(t.file, ec);
+        ShowHex(t, head, d);
         return true;
     }
     std::string note;
@@ -308,6 +386,7 @@ static bool Render(Tab& t) {
     bool ok = true;
     const FileType type = TypeOf(t.file);
     t.binary = t.big = false;
+    t.hex.reset();
     if (t.page == Page::Readme) {
         md = Resource(11);
     } else if (type.kind == Kind::Markdown) {
@@ -364,6 +443,11 @@ static void ToggleIndex() {
 // Runs our own scripts on the page; the Content-Security-Policy blocks scripts in the document itself.
 // Page scripting is off completely unless the document has a diagram, since Mermaid needs timers.
 static void Enhance(Tab& t) {
+    if (t.hex) {
+        static const std::wstring js = Wide(Resource(14));
+        t.view->ExecuteScript(js.c_str(), nullptr);
+        return;
+    }
     if (t.big) {
         static const std::wstring js = Wide(Resource(13));
         t.view->ExecuteScript(js.c_str(), nullptr);
@@ -463,6 +547,54 @@ static void StartSearch(Tab& t, int search, bool forward, uint64_t from, const s
     }).detach();
 }
 
+// Answers hexview.js with bytes, as hex digits.
+static void SendBytes(Tab& t, size_t segment, uint64_t offset, uint64_t length) {
+    std::string bytes;
+    if (!t.view || !t.hex || !t.hex->Read(segment, offset, std::min<uint64_t>(length, 1 << 20), bytes)) return;
+    static const wchar_t digits[] = L"0123456789ABCDEF";
+    std::wstring json = L"{\"mode\":\"bytes\",\"segment\":" + std::to_wstring(segment) + L",\"offset\":" + std::to_wstring(offset) + L",\"hex\":\"";
+    json.reserve(json.size() + bytes.size() * 2 + 2);
+    for (unsigned char c : bytes) {
+        json += digits[c >> 4];
+        json += digits[c & 15];
+    }
+    t.view->PostWebMessageAsJson((json + L"\"}").c_str());
+}
+
+// Searches the bytes of the hex view on another thread, for text or for hex bytes.
+static void StartHexSearch(Tab& t, int search, bool forward, size_t segment, uint64_t offset, bool hexBytes, const std::wstring& query) {
+    if (t.stopSearch) *t.stopSearch = true;
+    t.stopSearch = std::make_shared<std::atomic<bool>>(false);
+    std::string needle;
+    if (hexBytes) {
+        std::string digits;
+        for (wchar_t c : query)
+            if (iswxdigit(c)) digits += (char)c;
+        if (!firmware::Bytes(digits.data(), digits.size(), needle)) needle.clear();
+    } else {
+        needle = text::Utf8(query.data(), (int)query.size());
+    }
+    std::thread([id = t.id, search, forward, segment, offset, hexBytes, needle, d = t.hex, stop = t.stopSearch] {
+        auto post = [&](const std::wstring& json) {
+            if (!*stop) PostMessageW(g_app, kFound, id, (LPARAM)new std::wstring(json));
+        };
+        const std::wstring head = L"{\"id\":" + std::to_wstring(search) + L",";
+        ULONGLONG last = GetTickCount64();
+        size_t foundSegment = 0;
+        uint64_t foundOffset = 0;
+        bool wrapped = false;
+        const bool found = d && firmware::Find(*d, forward, segment, offset, needle, !hexBytes, *stop, [&](double part) {
+            if (GetTickCount64() - last < 150) return;
+            last = GetTickCount64();
+            post(head + L"\"mode\":\"searching\",\"part\":" + std::to_wstring(part) + L"}");
+        }, foundSegment, foundOffset, wrapped);
+        if (found)
+            post(head + L"\"mode\":\"found\",\"segment\":" + std::to_wstring(foundSegment) + L",\"offset\":" + std::to_wstring(foundOffset) +
+                 L",\"length\":" + std::to_wstring(needle.size()) + L",\"wrapped\":" + (wrapped ? L"true" : L"false") + L"}");
+        else post(head + L"\"mode\":\"none\"}");
+    }).detach();
+}
+
 static void SendChanged(Tab& t) {
     std::error_code ec;
     const uintmax_t size = fs::file_size(t.file, ec);
@@ -472,7 +604,7 @@ static void SendChanged(Tab& t) {
 static void UpdateScriptSetting(Tab& t) {
     ComPtr<ICoreWebView2Settings> settings;
     if (t.view && SUCCEEDED(t.view->get_Settings(&settings)))
-        settings->put_IsScriptEnabled(t.big || (!t.source && t.html.find("class=\"language-mermaid\"") != std::string::npos));
+        settings->put_IsScriptEnabled(t.big || t.hex || (!t.source && t.html.find("class=\"language-mermaid\"") != std::string::npos));
 }
 
 static void RefreshPage(Page page) {
@@ -715,10 +847,10 @@ static std::wstring Title(const Tab* t) {
     }
 }
 
-// Markdown, diagrams and tables have a formatted view and a source view.
+// Markdown, diagrams, tables and firmware files have a formatted view and a source view.
 static bool HasSource(const Tab* t) {
     const Kind k = TypeOf(t->file).kind;
-    return t->page == Page::File && !t->binary && (k == Kind::Markdown || k == Kind::Diagram || k == Kind::Table);
+    return t->page == Page::File && !t->binary && (k == Kind::Markdown || k == Kind::Diagram || k == Kind::Table || k == Kind::Firmware);
 }
 
 static void InvalidateStrip(Frame* f) {
@@ -1445,11 +1577,17 @@ static void SetupView(Tab* tab) {
         [id](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) -> HRESULT {
             Tab* t = FindTab(id);
             LPWSTR msg = nullptr;
-            if (!t || !t->big || FAILED(a->TryGetWebMessageAsString(&msg))) return S_OK;
-            wchar_t mode = 0, dir = 0;
-            unsigned long long offset = 0, bytes = 0;
+            if (!t || (!t->big && !t->hex) || FAILED(a->TryGetWebMessageAsString(&msg))) return S_OK;
+            wchar_t mode = 0, dir = 0, kind = 0;
+            unsigned long long offset = 0, bytes = 0, segment = 0;
             int search = 0, used = 0;
-            if (msg[0] == L's' && swscanf_s(msg, L"s %d %c %llu %n", &search, &dir, 1, &offset, &used) == 3 && used)
+            if (t->hex && msg[0] == L'r' && swscanf_s(msg, L"r %llu %llu %llu", &segment, &offset, &bytes) == 3)
+                SendBytes(*t, (size_t)segment, offset, bytes);  // "r segment offset length"
+            else if (t->hex && msg[0] == L's' && swscanf_s(msg, L"s %d %c %llu %llu %c %n", &search, &dir, 1, &segment, &offset, &kind, 1, &used) == 5 && used)
+                StartHexSearch(*t, search, dir == L'f', (size_t)segment, offset, kind == L'h', msg + used);  // "s id f|b segment offset t|h text"
+            else if (t->hex && msg[0] != L'x' && msg[0] != L'o') {
+                // the other messages are for big text files
+            } else if (msg[0] == L's' && swscanf_s(msg, L"s %d %c %llu %n", &search, &dir, 1, &offset, &used) == 3 && used)
                 StartSearch(*t, search, dir == L'f', offset, msg + used);  // "s id f|b offset text"
             else if (msg[0] == L'x' && t->stopSearch)  // stop searching
                 *t->stopSearch = true;
@@ -1580,7 +1718,7 @@ static void SetupView(Tab* tab) {
             COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};
             a->get_PhysicalKeyStatus(&status);
             const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
-            if (Tab* t = FindTab(id); t && t->big && t->view && !alt && ((ctrl && !shift && key == 'F') || (!ctrl && key == VK_F3))) {
+            if (Tab* t = FindTab(id); t && (t->big || t->hex) && t->view && !alt && ((ctrl && !shift && key == 'F') || (!ctrl && key == VK_F3))) {
                 a->put_Handled(TRUE);  // bigtext.js has its own find box, for the whole file
                 t->view->PostWebMessageAsJson(key == 'F' ? L"{\"mode\":\"find\"}" : shift ? L"{\"mode\":\"find\",\"dir\":\"b\"}" : L"{\"mode\":\"find\",\"dir\":\"f\"}");
                 return S_OK;
@@ -1924,7 +2062,7 @@ static LRESULT CALLBACK AppProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         return 0;
     case kFound: {
         std::unique_ptr<std::wstring> json((std::wstring*)lp);
-        if (Tab* t = FindTab((int)wp); t && t->big && t->view) t->view->PostWebMessageAsJson(json->c_str());
+        if (Tab* t = FindTab((int)wp); t && (t->big || t->hex) && t->view) t->view->PostWebMessageAsJson(json->c_str());
         return 0;
     }
     case kOpenTab: {

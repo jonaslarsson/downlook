@@ -41,7 +41,8 @@ Downlook can also show other text files (see below). It is offered under **Open 
   - data and settings with colors (`.json`, `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.xml`), with one-line JSON laid out
   - tables from `.csv` and `.tsv` files
   - Mermaid diagrams (`.mmd`, `.mermaid`) and diffs (`.diff`, `.patch`)
-  - any other file dropped onto the window, if it looks like text
+  - firmware files (S-records like `.s19` and Intel HEX), shown as bytes with a list of their segments to jump between
+  - any other file dropped onto the window: as text if it looks like text, otherwise as a hex dump
 - Reloads when the file changes
 - Follows links between Markdown files
 - Light and dark mode
@@ -57,7 +58,7 @@ Scripts inside documents and images from the web are blocked.
 | `Ctrl` + `Tab` / `Ctrl` + `Shift` + `Tab` | Next / previous tab |
 | `Ctrl` + `1` ... `9` | Go to a tab (`9` is the last one) |
 | `Ctrl` + `U` | Show the Markdown source, or the formatted page |
-| `F9` | Show or hide the index |
+| `F9` | Show or hide the index, or the segments of a firmware file |
 | `Ctrl` + `F` | Find |
 | `Ctrl` + `+` / `-` / `0` | Zoom in / out / reset |
 | `Alt` + `Left` / `Right` | Back / forward |

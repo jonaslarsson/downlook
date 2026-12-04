@@ -42,3 +42,4 @@ END
 11 RCDATA "../README.md"
 12 RCDATA "../LICENSE"
 13 RCDATA "bigtext.js"
+14 RCDATA "hexview.js"

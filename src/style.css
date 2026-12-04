@@ -102,3 +102,22 @@ main.mdv-big{position:fixed;inset:0;padding:0}
 #mdv-find button:hover{background:var(--soft)}
 ::highlight(mdv-find-all){background-color:#fde68a;color:#000}
 ::highlight(mdv-find-now){background-color:#f59e0b;color:#000}
+/* The hex view, for binary files and firmware images */
+main.mdv-hex{position:fixed;inset:0;max-width:none;margin:0;padding:0;display:flex;flex-direction:column;font:14px/20px "Cascadia Mono",Consolas,monospace}
+main.mdv-hex>*{max-width:none;margin:0}
+@media screen{html.toc #mdv-toc~main.mdv-hex{left:250px;margin-left:0}}
+#mdv-hexhead{padding:14px 14px 6px 32px;white-space:pre;color:color-mix(in srgb,var(--fg) 55%,transparent);border-bottom:1px solid var(--line)}
+main.mdv-fw #mdv-hexhead,main.mdv-fw #mdv-rows{padding-left:52px}
+#mdv-hexview{position:relative;flex:1;outline:none;overflow:hidden}
+#mdv-rows{position:absolute;inset:6px 14px 0 0;padding-left:32px;white-space:pre;overflow:hidden}
+#mdv-rows div{height:20px}
+#mdv-rows .a{color:color-mix(in srgb,var(--fg) 55%,transparent)}
+#mdv-rows .seg{color:var(--link);font-weight:600}
+#mdv-rows mark{background:#f59e0b;color:#000}
+#mdv-find button[data-kind]{width:auto;padding:0 8px;border:1px solid var(--line)}
+#mdv-toc a b{display:block}
+#mdv-toc a small{display:block;font:12px/1.5 "Cascadia Mono",Consolas,monospace;opacity:.8}
+#mdv-toc a.on{color:var(--link);background:color-mix(in srgb,var(--link) 12%,transparent)}
+.mdv-fw-info{padding:4px 8px 10px;margin-bottom:8px;border-bottom:1px solid var(--line);font-size:13px}
+.mdv-fw-info>*{display:block}
+.mdv-problem{color:#d1242f}
