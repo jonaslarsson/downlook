@@ -49,6 +49,7 @@ static const UINT kOpenDropped = WM_APP + 6;  // wParam: tab id, lParam: new fs:
 static const UINT kRemoveIfEmpty = WM_APP + 7;
 static const UINT kOpenPage = WM_APP + 8;     // wParam: Page, lParam: tab id, opened next to that tab
 static const UINT kOpenIn = WM_APP + 9;       // wParam: 1 to open files in new windows, 0 in tabs
+static const UINT kMenu = WM_APP + 11;        // wParam: 1 to add "View with Downlook" to the right-click menu, 0 to remove it
 static const UINT kFound = WM_APP + 10;       // wParam: tab id, lParam: new std::wstring, a message for bigtext.js
 
 enum class Act { None, Close, Next, Prev, Last, Source, Index, Notices, First = 100 };
@@ -362,7 +363,8 @@ static std::string SettingsHtml() {
     return "<h1>Settings</h1><h2>Markdown files</h2>" + install::Html() +
            "<h2>Opening files</h2><p>Files you open in Explorer while Downlook is running open:</p><p>" +
            option(!g_newWindow, "/__open_in_tab__", "In a new tab, in the Downlook window you used last") +
-           option(g_newWindow, "/__open_in_window__", "In a new window") + "</p>";
+           option(g_newWindow, "/__open_in_window__", "In a new window") + "</p>"
+           "<h2>Right-click menu</h2>" + install::MenuHtml();
 }
 
 // Returns false if the file could not be read.
@@ -624,6 +626,12 @@ static void ChangeRegistration(bool add) {
         ShellExecuteW(OwnerWindow(), L"open", install::ForAllUsers() ? L"ms-settings:defaultapps?registeredAppMachine=Downlook"
                                                                      : L"ms-settings:defaultapps?registeredAppUser=Downlook", nullptr, nullptr, SW_SHOWNORMAL);
     }
+    RefreshPage(Page::Settings);
+}
+
+static void ChangeMenu(bool add) {
+    if (!add) install::RemoveMenu();
+    else if (!install::AddMenu()) MessageBoxW(OwnerWindow(), L"Downlook could not be added to the menu.", L"Downlook", MB_ICONERROR);
     RefreshPage(Page::Settings);
 }
 
@@ -1630,6 +1638,8 @@ static void SetupView(Tab* tab) {
                 // Only the settings page may do this, never a document
                 else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__register__")) PostMessageW(g_app, kRegister, 1, 0);
                 else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__unregister__")) PostMessageW(g_app, kRegister, 0, 0);
+                else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__menu_add__")) PostMessageW(g_app, kMenu, 1, 0);
+                else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__menu_remove__")) PostMessageW(g_app, kMenu, 0, 0);
                 else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__open_in_tab__")) PostMessageW(g_app, kOpenIn, 0, 0);
                 else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__open_in_window__")) PostMessageW(g_app, kOpenIn, 1, 0);
                 else if (user && !wcsncmp(uri, kCopyPage, copy)) CopyCode(t, uri + copy);
@@ -2046,6 +2056,9 @@ static LRESULT CALLBACK AppProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         RevealFile(*p);
         return 0;
     }
+    case kMenu:
+        ChangeMenu(wp != 0);
+        return 0;
     case kRegister:
         ChangeRegistration(wp != 0);
         return 0;
@@ -2143,10 +2156,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (argc == 2 && !wcscmp(argv[1], L"--register-all")) return install::Register(HKEY_LOCAL_MACHINE) ? 0 : 1;
     if (argc == 2 && !wcscmp(argv[1], L"--unregister")) {
         if (install::GetState(HKEY_CURRENT_USER) == install::State::Yes) install::Unregister(HKEY_CURRENT_USER);  // leave other copies alone
+        if (install::MenuState() == install::State::Yes) install::RemoveMenu();
         return 0;
     }
     if (argc == 2 && !wcscmp(argv[1], L"--unregister-all")) {
         if (install::GetState(HKEY_LOCAL_MACHINE) == install::State::Yes) install::Unregister(HKEY_LOCAL_MACHINE);
+        if (install::MenuState() == install::State::Yes) install::RemoveMenu();  // for the user who uninstalls
         return 0;
     }
     fs::path file;

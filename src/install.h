@@ -100,6 +100,42 @@ inline bool HasText(HKEY root) {
     return !RegGetValueW(root, L"Software\\Downlook\\Capabilities\\FileAssociations", L".s19", RRF_RT_REG_SZ, nullptr, nullptr, nullptr);
 }
 
+// "View with Downlook" in the right-click menu of every file, for the current user.
+// On Windows 11 it is under "Show more options", like the entries of other programs that are not store apps.
+inline const wchar_t* kMenuKey = L"Software\\Classes\\*\\shell\\Downlook";
+
+inline State MenuState() {
+    std::wstring cmd(33000, 0);
+    DWORD size = (DWORD)(cmd.size() * sizeof(wchar_t));
+    if (RegGetValueW(HKEY_CURRENT_USER, (std::wstring(kMenuKey) + L"\\command").c_str(), nullptr, RRF_RT_REG_SZ, nullptr, cmd.data(), &size))
+        return State::No;
+    return _wcsicmp(cmd.c_str(), Command().c_str()) ? State::OtherLocation : State::Yes;
+}
+
+inline bool AddMenu() {
+    const std::wstring key = kMenuKey;
+    return Set(HKEY_CURRENT_USER, key, nullptr, L"View with Downlook") &&
+           Set(HKEY_CURRENT_USER, key, L"Icon", L"\"" + ExePath() + L"\",0") &&
+           Set(HKEY_CURRENT_USER, key + L"\\command", nullptr, Command());
+}
+
+inline void RemoveMenu() { RegDeleteTreeW(HKEY_CURRENT_USER, kMenuKey); }
+
+inline std::string MenuHtml() {
+    std::string s = "<p>Adds <b>View with Downlook</b> to the right-click menu of every file in Explorer, "
+                    "so that any file can be opened here. On Windows 11 it is under <b>Show more options</b>.</p><p>";
+    switch (MenuState()) {
+    case State::Yes:
+        return s + "&#10003; It is in the menu.</p><p><a class=\"mdv-button\" href=\"/__menu_remove__\">Remove from the menu</a></p>";
+    case State::OtherLocation:
+        return s + "It is in the menu, for a copy of Downlook in another folder.</p><p>"
+                   "<a class=\"mdv-button\" href=\"/__menu_add__\">Use this copy instead</a> "
+                   "<a class=\"mdv-button\" href=\"/__menu_remove__\">Remove from the menu</a></p>";
+    default:
+        return s + "</p><p><a class=\"mdv-button\" href=\"/__menu_add__\">Add to the menu</a></p>";
+    }
+}
+
 // True if this copy was registered for all users by the installer.
 inline bool ForAllUsers() {
     return GetState(HKEY_CURRENT_USER) == State::No && GetState(HKEY_LOCAL_MACHINE) == State::Yes;
