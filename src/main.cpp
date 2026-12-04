@@ -28,6 +28,8 @@ static const wchar_t* kHost = L"https://doc.example/";
 static const wchar_t* kTogglePage = L"https://doc.example/__toggle_index__";
 static const wchar_t* kCopyPage = L"https://doc.example/__copy__/";
 static const wchar_t* kReadmePage = L"https://doc.example/__readme__";
+static const wchar_t* kSettingsPage = L"https://doc.example/__settings__";
+static const wchar_t* kLicensesPage = L"https://doc.example/__licenses__";
 static const wchar_t* kRegKey = L"Software\\Downlook";
 static const wchar_t* kFrameClass = L"Downlook";
 static const wchar_t* kAppClass = L"DownlookApp";
@@ -42,16 +44,22 @@ static const UINT kOpenTab = WM_APP + 5;      // wParam: tab id, lParam: new fs:
 static const UINT kOpenDropped = WM_APP + 6;  // wParam: tab id, lParam: new fs::path
 // Message to a window
 static const UINT kRemoveIfEmpty = WM_APP + 7;
+static const UINT kOpenPage = WM_APP + 8;     // wParam: Page, lParam: tab id, opened next to that tab
+static const UINT kOpenIn = WM_APP + 9;       // wParam: 1 to open files in new windows, 0 in tabs
 
 enum class Act { None, Close, Next, Prev, Last, Source, Index, Notices, First = 100 };
 
 struct Frame;
 
+// What a tab shows: a file, or one of the pages built into Downlook.
+enum class Page { File, Readme, Settings, Licenses };
+
 // A tab shows one document in its own WebView.
 struct Tab {
     int id = 0;
     Frame* frame = nullptr;
-    fs::path file;        // empty: the built-in README
+    Page page = Page::File;
+    fs::path file;        // empty for a built-in page
     bool source = false;  // shows the Markdown source
     bool creating = false;
     std::string html;
@@ -68,6 +76,7 @@ struct Frame {
     HFONT font = nullptr, icons = nullptr;
     int hover = -1;
     bool hoverClose = false;
+    bool hoverMenu = false, menuOpen = false;  // the "..." button
     int pressedClose = 0;    // tab id
     Tab* dragTab = nullptr;  // drawn at dragX while it is dragged along the strip
     int dragX = 0;
@@ -81,6 +90,7 @@ static Frame* g_lastActive;
 static HINSTANCE g_inst;
 static HWND g_app;
 static bool g_dark, g_toc = true, g_quitting;
+static bool g_newWindow;  // open files from Explorer in a new window, not a new tab
 static int g_nextTab = 1;
 static double g_windowMs;
 static ComPtr<ICoreWebView2Environment> g_env;
@@ -153,12 +163,36 @@ static std::string TakeFrontMatter(std::string& md) {
     return {};
 }
 
+static std::string SettingsHtml() {
+    auto option = [](bool on, const char* href, const char* text) {
+        return std::string("<a class=\"mdv-option") + (on ? " on" : "") + "\" href=\"" + href + "\">" + text + "</a>";
+    };
+    return "<h1>Settings</h1><h2>Markdown files</h2>" + install::Html() +
+           "<h2>Opening files</h2><p>Files you open in Explorer while Downlook is running open:</p><p>" +
+           option(!g_newWindow, "/__open_in_tab__", "In a new tab, in the Downlook window you used last") +
+           option(g_newWindow, "/__open_in_window__", "In a new window") + "</p>";
+}
+
 // Returns false if the file could not be read.
 static bool Render(Tab& t) {
     static const std::string head = kHead + Resource(9) + Resource(1) + "</style></head><body>";
+    if (t.page == Page::Settings) {
+        t.html = head + "<main>" + SettingsHtml() + "</main></body></html>";
+        return true;
+    }
+    if (t.page == Page::Licenses) {
+        auto text = [](int id) {
+            std::string s = Resource(id);
+            if (s.starts_with("\xEF\xBB\xBF")) s.erase(0, 3);
+            return "<pre class=\"mdv-text\">" + Escape(s) + "</pre>";
+        };
+        t.html = head + "<main><h1>Licenses</h1><h2>Downlook</h2>" + text(12) + "<h2>Software that Downlook contains</h2>" +
+                 text(10) + "</main></body></html>";
+        return true;
+    }
     std::string md;
     bool ok = true;
-    if (t.file.empty()) {
+    if (t.page == Page::Readme) {
         md = Resource(11);
     } else {
         std::ifstream in(t.file, std::ios::binary);
@@ -178,9 +212,10 @@ static bool Render(Tab& t) {
     md_html(md.data(), (MD_SIZE)md.size(),
         [](const MD_CHAR* s, MD_SIZE n, void* p) { static_cast<std::string*>(p)->append(s, n); },
         &body, MD_DIALECT_GITHUB | MD_FLAG_LATEXMATHSPANS, MD_HTML_FLAG_SKIP_UTF8_BOM);
-    if (t.file.empty()) {
-        static const std::string mark = "<!-- register buttons -->";
-        if (size_t at = body.find(mark); at != std::string::npos) body.replace(at, mark.size(), install::Html());
+    if (t.page == Page::Readme) {
+        static const std::string mark = "<!-- settings button -->";
+        if (size_t at = body.find(mark); at != std::string::npos)
+            body.replace(at, mark.size(), "<p><a class=\"mdv-button\" href=\"/__settings__\">Open settings</a></p>");
     }
     std::string links = toc::Build(body);
     body = copybutton::Add(body);
@@ -275,19 +310,18 @@ static void CopyCode(Tab* tab, const std::wstring& id) {
         }).Get());
 }
 
-// Opens the license notices built into the program, as a text file.
-static void ShowNotices() {
-    std::error_code ec;
-    fs::path file = fs::temp_directory_path(ec) / L"Downlook licenses.txt";
-    std::string text = Resource(10);
-    std::ofstream(file, std::ios::binary).write(text.data(), text.size());
-    ShellExecuteW(OwnerWindow(), L"open", file.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-}
-
 static void UpdateScriptSetting(Tab& t) {
     ComPtr<ICoreWebView2Settings> settings;
     if (t.view && SUCCEEDED(t.view->get_Settings(&settings)))
         settings->put_IsScriptEnabled(!t.source && t.html.find("class=\"language-mermaid\"") != std::string::npos);
+}
+
+static void RefreshPage(Page page) {
+    for (auto& t : g_tabs)
+        if (t->page == page && t->view) {
+            Render(*t);
+            t->view->Reload();
+        }
 }
 
 static void ChangeRegistration(bool add) {
@@ -299,11 +333,14 @@ static void ChangeRegistration(bool add) {
         ShellExecuteW(OwnerWindow(), L"open", install::ForAllUsers() ? L"ms-settings:defaultapps?registeredAppMachine=Downlook"
                                                                      : L"ms-settings:defaultapps?registeredAppUser=Downlook", nullptr, nullptr, SW_SHOWNORMAL);
     }
-    for (auto& t : g_tabs)
-        if (t->file.empty() && t->view) {
-            Render(*t);
-            t->view->Reload();
-        }
+    RefreshPage(Page::Settings);
+}
+
+static void SetOpenIn(bool newWindow) {
+    g_newWindow = newWindow;
+    DWORD v = newWindow;
+    RegSetKeyValueW(HKEY_CURRENT_USER, kRegKey, L"NewWindow", REG_DWORD, &v, sizeof v);
+    RefreshPage(Page::Settings);
 }
 
 static void SavePlacement(Frame* f) {
@@ -483,8 +520,8 @@ static int ClientWidth(const Frame* f) {
     return r.right;
 }
 
-// Where the tabs must end: before the window buttons, leaving room to grab the window.
-static int TabsRight(const Frame* f) { return ClientWidth(f) - 3 * ButtonWidth(f) - S(f, 40); }
+// Where the tabs must end: before the "..." button and the window buttons, leaving room to grab the window.
+static int TabsRight(const Frame* f) { return ClientWidth(f) - 3 * ButtonWidth(f) - S(f, 72); }
 
 static int TabWidth(const Frame* f) {
     const int n = std::max(1, (int)f->tabs.size());
@@ -499,6 +536,13 @@ static RECT TabRect(const Frame* f, int i) {
     return {x, TopMargin(f), x + TabWidth(f), StripHeight(f)};
 }
 
+// The "..." button, right after the last tab.
+static RECT MenuRect(const Frame* f) {
+    const int n = (int)f->tabs.size();
+    const int x = n ? TabRect(f, n - 1).right - S(f, 1) : TabLeft(f) + S(f, 16), y = TopMargin(f) + S(f, 3);
+    return {x, y, x + S(f, 28), y + S(f, 28)};
+}
+
 static bool ShowsClose(const Frame* f, bool active) {
     const int center = TabWidth(f) - S(f, 16);
     return center >= S(f, 84) || (active && center >= S(f, 32));
@@ -509,7 +553,14 @@ static RECT CloseRect(const Frame* f, RECT tab) {
     return {x, y, x + s, y + s};
 }
 
-static std::wstring Title(const Tab* t) { return t->file.empty() ? L"Downlook" : t->file.filename().wstring(); }
+static std::wstring Title(const Tab* t) {
+    switch (t->page) {
+    case Page::Readme: return L"Downlook";
+    case Page::Settings: return L"Settings";
+    case Page::Licenses: return L"Licenses";
+    default: return t->file.filename().wstring();
+    }
+}
 
 static void InvalidateStrip(Frame* f) {
     RECT r{0, 0, 32767, StripHeight(f)};
@@ -667,6 +718,20 @@ static void PaintStrip(Frame* f, HDC target) {
         }
         g.Flush(Gdiplus::FlushIntentionSync);
     }
+    {  // the "..." button: three dots from tab_dotdotdot.svg
+        Gdiplus::Graphics g(dc);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+        const RECT m = MenuRect(f);
+        const double u = f->dpi / 96.0;
+        if (f->hoverMenu || f->menuOpen) {
+            Gdiplus::SolidBrush b(Argb(c.text, f->menuOpen ? 64 : 38));
+            g.FillEllipse(&b, (int)m.left, (int)m.top, (int)(m.right - m.left), (int)(m.bottom - m.top));
+        }
+        Gdiplus::SolidBrush dot(Argb(c.text));
+        for (double y : {9.0, 14.0, 19.0})
+            g.FillEllipse(&dot, (Gdiplus::REAL)(m.left + 12.5 * u), (Gdiplus::REAL)(m.top + (y - 1.5) * u), (Gdiplus::REAL)(3 * u), (Gdiplus::REAL)(3 * u));
+    }
     // Window buttons
     SelectObject(dc, f->icons);
     SetBkMode(dc, TRANSPARENT);
@@ -685,9 +750,11 @@ static void PaintStrip(Frame* f, HDC target) {
     DeleteDC(dc);
 }
 
-struct Hit { int index = -1; bool close = false; };
+struct Hit { int index = -1; bool close = false, menu = false; };
 
 static Hit HitTest(const Frame* f, POINT p) {
+    RECT m = MenuRect(f);
+    if (!f->dragTab && PtInRect(&m, p)) return {-1, false, true};
     if (p.y < TopMargin(f) || p.y >= StripHeight(f)) return {};
     const int n = (int)f->tabs.size();
     // The active tab is drawn on top, so it wins where tabs overlap
@@ -854,11 +921,12 @@ static void CreateView(Tab* t) {
     if (FAILED(hr)) Fail(hr);
 }
 
-static Tab* OpenTab(Frame* f, const fs::path& file, int index, bool activate) {
+static Tab* OpenTab(Frame* f, const fs::path& file, int index, bool activate, Page page = Page::File) {
     g_tabs.push_back(std::make_unique<Tab>());
     Tab* t = g_tabs.back().get();
     t->id = g_nextTab++;
     t->frame = f;
+    t->page = file.empty() && page == Page::File ? Page::Readme : page;
     f->tabs.insert(f->tabs.begin() + std::clamp(index, 0, (int)f->tabs.size()), t);
     SetFile(*t, file);
     if (activate || !f->active) Activate(f, t);
@@ -867,17 +935,40 @@ static Tab* OpenTab(Frame* f, const fs::path& file, int index, bool activate) {
     return t;
 }
 
-static Tab* FindOpen(const fs::path& file) {
+static Tab* FindOpen(const fs::path& file, Page page = Page::File) {
+    if (file.empty() && page == Page::File) page = Page::Readme;
     for (auto& t : g_tabs)
-        if (file.empty() ? t->file.empty() : !t->file.empty() && !_wcsicmp(t->file.c_str(), file.c_str())) return t.get();
+        if (page != Page::File ? t->page == page : t->page == Page::File && !_wcsicmp(t->file.c_str(), file.c_str())) return t.get();
     return nullptr;
 }
 
+// Shows a built-in page, in a new tab after the active one if it is not open yet.
+static void OpenPage(Frame* f, Page page) {
+    if (Tab* t = FindOpen({}, page)) {
+        Activate(t->frame, t);
+        BringToFront(t->frame);
+        return;
+    }
+    if (!f || !IsFrame(f)) f = g_lastActive;
+    if (!f) return;
+    auto& v = f->tabs;
+    OpenTab(f, {}, f->active ? (int)(std::find(v.begin(), v.end(), f->active) - v.begin()) + 1 : (int)v.size(), true, page);
+    BringToFront(f);
+}
+
 // Opens a file from Explorer, another Downlook process or a drop: shows the tab if it is already open.
-static void OpenFromOutside(const fs::path& file, Frame* where) {
+// Files dropped onto a window open there; others follow the setting for new tabs or windows.
+static void OpenFromOutside(const fs::path& file, Frame* where, bool dropped) {
     if (Tab* t = FindOpen(file)) {
         Activate(t->frame, t);
         BringToFront(t->frame);
+        return;
+    }
+    if (g_newWindow && !dropped) {
+        where = CreateFrame(nullptr);
+        ShowPlaced(where, SW_SHOWNORMAL);
+        OpenTab(where, file, 0, true);
+        BringToFront(where);
         return;
     }
     if (!where || !IsFrame(where) || !IsWindowVisible(where->wnd)) where = g_lastActive;
@@ -1059,6 +1150,24 @@ static void MoveToNewWindow(Tab* t) {
     BringToFront(n);
 }
 
+static void MainMenu(Frame* f) {
+    RECT r = MenuRect(f);
+    POINT s{r.left, r.bottom};
+    ClientToScreen(f->wnd, &s);
+    HMENU m = CreatePopupMenu();
+    AppendMenuW(m, MF_STRING, 1, L"Settings");
+    AppendMenuW(m, MF_STRING, 2, L"Help");
+    AppendMenuW(m, MF_STRING, 3, L"Licenses\tF1");
+    f->menuOpen = true;
+    InvalidateStrip(f);
+    int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, s.x, s.y, 0, f->wnd, nullptr);
+    DestroyMenu(m);
+    if (!IsFrame(f)) return;
+    f->menuOpen = false;
+    InvalidateStrip(f);
+    if (cmd) OpenPage(f, cmd == 1 ? Page::Settings : cmd == 2 ? Page::Readme : Page::Licenses);
+}
+
 static void TabMenu(Frame* f, Tab* t, POINT s) {
     const int id = t->id;
     const bool many = f->tabs.size() > 1;
@@ -1118,7 +1227,7 @@ static void DoAction(Tab* t, Act a) {
     case Act::Last: Activate(f, v[n - 1]); return;
     case Act::Source: ToggleSource(t); return;
     case Act::Index: ToggleIndex(); return;
-    case Act::Notices: ShowNotices(); return;
+    case Act::Notices: OpenPage(t ? t->frame : g_lastActive, Page::Licenses); return;
     default:
         if ((int)a - (int)Act::First < n) Activate(f, v[(int)a - (int)Act::First]);
     }
@@ -1179,13 +1288,15 @@ static void SetupView(Tab* tab) {
             BOOL user = FALSE; a->get_IsUserInitiated(&user);
             fs::path p = LocalFile(uri, t->file);
             std::error_code ec;
-            bool readme = !std::wstring(uri).substr(0, wcscspn(uri, L"?#")).compare(kReadmePage);
-            if (readme ? t->file.empty() : !p.empty() && !_wcsicmp(p.c_str(), t->file.c_str())) {
+            const std::wstring base = std::wstring(uri).substr(0, wcscspn(uri, L"?#"));
+            const Page page = base == kReadmePage ? Page::Readme : base == kSettingsPage ? Page::Settings
+                            : base == kLicensesPage ? Page::Licenses : Page::File;
+            if (page != Page::File ? t->page == page : t->page == Page::File && !p.empty() && !_wcsicmp(p.c_str(), t->file.c_str())) {
                 // reload, or a link within the page
-            } else if (readme) {
-                SetFile(*t, {});
-                UpdateScriptSetting(*t);
             } else if (IsMarkdown(p) && fs::is_regular_file(p, ec)) {
+            } else if (page != Page::File) {  // a link to a built-in page
+                a->put_Cancel(TRUE);
+                if (user) PostMessageW(g_app, kOpenPage, (WPARAM)page, id);
                 SetFile(*t, p);
                 UpdateScriptSetting(*t);
             } else {
@@ -1195,11 +1306,14 @@ static void SetupView(Tab* tab) {
                     if (fs::path* d = DroppedFile(uri, t->file)) PostMessageW(g_app, kOpenDropped, id, (LPARAM)d);
                 }
                 else if (user && !wcscmp(uri, kTogglePage)) ToggleIndex();
-                else if (user && (!wcscmp(uri, L"https://doc.example/LICENSE") ||
-                                  !wcscmp(uri, L"https://doc.example/THIRD_PARTY_NOTICES.txt"))) ShowNotices();  // links in the built-in README
-                // Only the built-in page may do this, never a document
-                else if (user && t->file.empty() && !wcscmp(uri, L"https://doc.example/__register__")) PostMessageW(g_app, kRegister, 1, 0);
-                else if (user && t->file.empty() && !wcscmp(uri, L"https://doc.example/__unregister__")) PostMessageW(g_app, kRegister, 0, 0);
+                else if (user && t->page == Page::Readme && (!wcscmp(uri, L"https://doc.example/LICENSE") ||
+                                  !wcscmp(uri, L"https://doc.example/THIRD_PARTY_NOTICES.txt")))  // links in the built-in README
+                    PostMessageW(g_app, kOpenPage, (WPARAM)Page::Licenses, id);
+                // Only the settings page may do this, never a document
+                else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__register__")) PostMessageW(g_app, kRegister, 1, 0);
+                else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__unregister__")) PostMessageW(g_app, kRegister, 0, 0);
+                else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__open_in_tab__")) PostMessageW(g_app, kOpenIn, 0, 0);
+                else if (user && t->page == Page::Settings && !wcscmp(uri, L"https://doc.example/__open_in_window__")) PostMessageW(g_app, kOpenIn, 1, 0);
                 else if (user && !wcsncmp(uri, kCopyPage, copy)) CopyCode(t, uri + copy);
                 else if (user && !p.empty()) PostMessageW(g_app, kRevealFile, 0, (LPARAM)new fs::path(p));
                 else if (user) OpenExternal(uri);
@@ -1317,7 +1431,9 @@ static void SetupView(Tab* tab) {
             return S_OK;
         }).Get(), &tk);
     Stage("navigate");
-    view->Navigate(tab->file.empty() ? kReadmePage : FileUrl(tab->file).c_str());
+    const std::wstring url = tab->page == Page::Readme ? kReadmePage : tab->page == Page::Settings ? kSettingsPage
+                           : tab->page == Page::Licenses ? kLicensesPage : FileUrl(tab->file);
+    view->Navigate(url.c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -1358,7 +1474,10 @@ static LRESULT CALLBACK FrameProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         if (hit != HTCLIENT) return hit;
         if (top) return HTTOP;
         if (int b = ButtonAt(f, c)) return b;  // HTMAXBUTTON also shows the snap layouts
-        if (c.y < StripHeight(f) && HitTest(f, c).index < 0) return HTCAPTION;
+        if (c.y < StripHeight(f)) {
+            Hit h = HitTest(f, c);
+            if (h.index < 0 && !h.menu) return HTCAPTION;
+        }
         return HTCLIENT;
     }
     case WM_NCMOUSEMOVE: {
@@ -1436,7 +1555,7 @@ static LRESULT CALLBACK FrameProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_ACTIVATE:
         if (LOWORD(wp) != WA_INACTIVE) {
             g_lastActive = f;
-            if (f->active && f->active->file.empty() && f->active->view) SetTimer(g_app, 1, 100, nullptr);  // back from Settings
+            if (f->active && f->active->page == Page::Settings && f->active->view) SetTimer(g_app, 1, 100, nullptr);  // back from Windows Settings
         }
         break;
     case WM_SETFOCUS:
@@ -1450,9 +1569,10 @@ static LRESULT CALLBACK FrameProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             return 0;
         }
         Hit h = HitTest(f, pt);
-        if (h.index != f->hover || h.close != f->hoverClose) {
+        if (h.index != f->hover || h.close != f->hoverClose || h.menu != f->hoverMenu) {
             f->hover = h.index;
             f->hoverClose = h.close;
+            f->hoverMenu = h.menu;
             InvalidateStrip(f);
         }
         TRACKMOUSEEVENT tme{sizeof tme, TME_LEAVE, w, 0};
@@ -1461,10 +1581,12 @@ static LRESULT CALLBACK FrameProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSELEAVE:
         f->hover = -1;
+        f->hoverMenu = false;
         InvalidateStrip(f);
         return 0;
     case WM_LBUTTONDOWN: {
         Hit h = HitTest(f, pt);
+        if (h.menu) MainMenu(f);
         if (h.index < 0) return 0;
         Tab* t = f->tabs[h.index];
         if (h.close) {
@@ -1584,6 +1706,14 @@ static LRESULT CALLBACK AppProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case kRegister:
         ChangeRegistration(wp != 0);
         return 0;
+    case kOpenIn:
+        SetOpenIn(wp != 0);
+        return 0;
+    case kOpenPage: {
+        Tab* t = FindTab((int)lp);
+        OpenPage(t ? t->frame : g_lastActive, (Page)wp);
+        return 0;
+    }
     case kAction:
         DoAction(FindTab((int)lp), (Act)wp);
         return 0;
@@ -1598,7 +1728,7 @@ static LRESULT CALLBACK AppProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case kOpenDropped: {
         std::unique_ptr<fs::path> p((fs::path*)lp);
         Tab* t = FindTab((int)wp);
-        OpenFromOutside(*p, t ? t->frame : nullptr);
+        OpenFromOutside(*p, t ? t->frame : nullptr, true);
         return 0;
     }
     case WM_COPYDATA: {  // a file opened in Explorer while Downlook is running
@@ -1606,7 +1736,7 @@ static LRESULT CALLBACK AppProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         if (g_quitting || cd->dwData != kOpenFileData || cd->cbData % 2 || cd->cbData > 65536) return FALSE;
         std::wstring file((const wchar_t*)cd->lpData, cd->cbData / 2);
         file.resize(wcsnlen(file.c_str(), file.size()));
-        OpenFromOutside(file, nullptr);
+        OpenFromOutside(file, nullptr, false);
         return TRUE;
     }
     }
@@ -1682,6 +1812,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     DWORD showIndex = 1, size = sizeof showIndex;
     RegGetValueW(HKEY_CURRENT_USER, kRegKey, L"ShowIndex", RRF_RT_REG_DWORD, nullptr, &showIndex, &size);
     g_toc = showIndex != 0;
+    DWORD newWindow = 0;
+    size = sizeof newWindow;
+    RegGetValueW(HKEY_CURRENT_USER, kRegKey, L"NewWindow", RRF_RT_REG_DWORD, nullptr, &newWindow, &size);
+    g_newWindow = newWindow != 0;
     ULONG_PTR gdiplus;
     Gdiplus::GdiplusStartupInput gdiplusInput;
     Gdiplus::GdiplusStartup(&gdiplus, &gdiplusInput, nullptr);

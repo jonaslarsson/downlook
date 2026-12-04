@@ -40,3 +40,4 @@ END
 9 RCDATA "../third_party/temml/temml.css"
 10 RCDATA "../THIRD_PARTY_NOTICES.txt"
 11 RCDATA "../README.md"
+12 RCDATA "../LICENSE"

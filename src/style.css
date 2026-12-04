@@ -72,3 +72,10 @@ math{font-size:1.1em}
 /* Markdown source */
 main.mdv-source{padding:0}
 main.mdv-source>pre{max-width:none;margin:0;border-radius:0;background:none;white-space:pre-wrap;overflow-wrap:anywhere;padding:24px 32px}
+/* Plain text, and the choices on the settings page */
+pre.mdv-text{white-space:pre-wrap;overflow-wrap:anywhere;background:none;font-size:.85em}
+main.mdv-source>pre.mdv-text{font-size:.9em}
+.mdv-option{display:block;padding:5px 0;color:var(--fg);text-decoration:none}
+.mdv-option::before{content:"";display:inline-block;box-sizing:border-box;width:16px;height:16px;margin-right:10px;vertical-align:-3px;border:2px solid var(--line);border-radius:50%}
+.mdv-option:hover::before{border-color:var(--link)}
+.mdv-option.on::before{border:5px solid var(--link)}

@@ -16,14 +16,15 @@ The files are not digitally signed, so Windows may show a warning the first time
 Then make it the default:
 
 1. Start Downlook once.
-2. Click the button to register Downlook, or to open Windows Settings if it is already registered.
-3. Windows Settings opens. Choose Downlook for `.md`.
+2. Open the settings with the button below, or from the **...** button next to the tabs.
+3. Click the button to register Downlook, or to open Windows Settings if it is already registered.
+4. Windows Settings opens. Choose Downlook for `.md`.
 
-<!-- register buttons -->
+<!-- settings button -->
 
-Windows does not let a program make itself the default, so step 3 is up to you. The register button only affects your own user account and needs no administrator rights.
+Windows does not let a program make itself the default, so step 4 is up to you. The register button only affects your own user account and needs no administrator rights.
 
-From then on, just double-click a `.md` file. Press `Esc` to close it. Files you open while Downlook is running open as tabs in the window you used last.
+From then on, just double-click a `.md` file. Press `Esc` to close it. Files you open while Downlook is running open as tabs in the window you used last, or in new windows if you choose that in the settings.
 
 ## Features
 
@@ -54,7 +55,7 @@ Scripts inside documents and images from the web are blocked.
 | `Alt` + `Left` / `Right` | Back / forward |
 | `Ctrl` + click | Open a link in a new tab |
 | `Ctrl` + `P` | Print |
-| `F1` | Show licenses |
+| `F1` | Show the licenses |
 
 Starting Downlook without a file shows this page.
 
