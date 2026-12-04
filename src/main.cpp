@@ -12,6 +12,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 namespace Gdiplus { using std::min; using std::max; }  // gdiplus.h needs them, NOMINMAX hides them
 #include <gdiplus.h>
@@ -47,6 +48,7 @@ static const UINT kOpenDropped = WM_APP + 6;  // wParam: tab id, lParam: new fs:
 static const UINT kRemoveIfEmpty = WM_APP + 7;
 static const UINT kOpenPage = WM_APP + 8;     // wParam: Page, lParam: tab id, opened next to that tab
 static const UINT kOpenIn = WM_APP + 9;       // wParam: 1 to open files in new windows, 0 in tabs
+static const UINT kFound = WM_APP + 10;       // wParam: tab id, lParam: new std::wstring, a message for bigtext.js
 
 enum class Act { None, Close, Next, Prev, Last, Source, Index, Notices, First = 100 };
 
@@ -64,10 +66,16 @@ struct Tab {
     bool source = false;  // shows the Markdown source
     bool binary = false;  // the file is not text
     bool follow = false;  // a log that stays scrolled to its end while it grows
+    bool big = false;     // a big text file, shown a part at a time by bigtext.js
+    text::Encoding encoding = text::Encoding::Utf8;
+    uint64_t bom = 0;
+    bool finding = false;  // the find box is open, so Esc closes it rather than the tab
+    std::shared_ptr<std::atomic<bool>> stopSearch;  // set to stop the search that runs
     bool creating = false;
     std::string html;
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> view;
+    ~Tab() { if (stopSearch) *stopSearch = true; }
 };
 
 // A window with its tabs in the title bar.
@@ -200,6 +208,8 @@ static bool IsMarkdown(const fs::path& p) { return TypeOf(p).kind == Kind::Markd
 // Files that links in a document may open in Downlook. Any file can be opened from Explorer or dropped.
 static bool Viewable(const fs::path& p) { return Known(p); }
 
+static const uintmax_t kBigFile = 1 << 20;  // text files bigger than this are shown a part at a time
+
 static std::string Megabytes(uintmax_t bytes) {
     char s[32];
     snprintf(s, sizeof s, "%.1f MB", bytes / 1048576.0);
@@ -211,8 +221,28 @@ static std::string Megabytes(uintmax_t bytes) {
 static bool RenderOther(Tab& t, const FileType& type, const std::string& head, std::string& md, bool& ok) {
     uintmax_t size = 0;
     bool cut = false;
-    ok = text::Read(t.file, type.kind == Kind::Log, md, size, cut);
-    if (!ok) return false;
+    std::error_code ec;
+    const uintmax_t bytes = fs::file_size(t.file, ec);
+    if (!ec && bytes > kBigFile && (type.kind == Kind::Text || type.kind == Kind::Log || type.kind == Kind::Code)) {
+        // Too big to show at once: only the start is read here, to see if it is text
+        std::ifstream in(t.file, std::ios::binary);
+        std::string sample(65536, 0);
+        in.read(sample.data(), (std::streamsize)sample.size());
+        sample.resize((size_t)in.gcount());
+        ok = in.gcount() > 0;
+        if (!ok) return false;
+        if (text::Detect(sample, t.encoding, t.bom)) {
+            t.big = true;
+            t.html = head + "<main class=\"mdv-big\"" + (type.kind == Kind::Log ? " data-log" : "") +
+                     "><pre id=\"mdv-lines\" tabindex=\"0\"></pre><div id=\"mdv-bar\"><div id=\"mdv-thumb\"></div></div></main></body></html>";
+            return true;
+        }
+        md = std::string(1, '\0');  // not text: shown as a binary file below
+    }
+    if (md.empty()) {
+        ok = text::Read(t.file, type.kind == Kind::Log, md, size, cut);
+        if (!ok) return false;
+    }
     t.binary = !text::ToUtf8(md);
     if (t.binary) {
         t.html = head + "<main><h1>" + Escape(text::Utf8(t.file.filename().c_str(), (int)t.file.filename().native().size())) + "</h1>"
@@ -277,7 +307,7 @@ static bool Render(Tab& t) {
     std::string md;
     bool ok = true;
     const FileType type = TypeOf(t.file);
-    t.binary = false;
+    t.binary = t.big = false;
     if (t.page == Page::Readme) {
         md = Resource(11);
     } else if (type.kind == Kind::Markdown) {
@@ -334,6 +364,11 @@ static void ToggleIndex() {
 // Runs our own scripts on the page; the Content-Security-Policy blocks scripts in the document itself.
 // Page scripting is off completely unless the document has a diagram, since Mermaid needs timers.
 static void Enhance(Tab& t) {
+    if (t.big) {
+        static const std::wstring js = Wide(Resource(13));
+        t.view->ExecuteScript(js.c_str(), nullptr);
+        return;
+    }
     if (t.html.find("class=\"language-") != std::string::npos) {
         static const std::wstring js = Wide(Resource(2) + "\n" + Resource(3));
         t.view->ExecuteScript(js.c_str(), nullptr);
@@ -398,10 +433,46 @@ static void CopyCode(Tab* tab, const std::wstring& id) {
         }).Get());
 }
 
+// Answers bigtext.js with a part of the file.
+static void SendPart(Tab& t, char mode, uint64_t offset, uint64_t bytes) {
+    text::Chunk c;
+    if (!t.view || !text::ReadChunk(t.file, t.encoding, t.bom, mode, offset, std::min<uint64_t>(bytes, 4 << 20), c)) return;
+    std::wstring json = L"{\"mode\":\"" + std::wstring(1, (wchar_t)mode) + L"\",\"start\":" + std::to_wstring(c.start) +
+                        L",\"end\":" + std::to_wstring(c.end) + L",\"size\":" + std::to_wstring(c.size) + L",\"text\":" + text::Json(c.text) + L"}";
+    t.view->PostWebMessageAsJson(json.c_str());
+}
+
+// Searches the whole file on another thread; bigtext.js gets the progress and the line with the match.
+static void StartSearch(Tab& t, int search, bool forward, uint64_t from, const std::wstring& query) {
+    if (t.stopSearch) *t.stopSearch = true;
+    t.stopSearch = std::make_shared<std::atomic<bool>>(false);
+    std::thread([id = t.id, search, forward, from, query, file = t.file, e = t.encoding, bom = t.bom, stop = t.stopSearch] {
+        auto post = [&](const std::wstring& json) {
+            if (!*stop) PostMessageW(g_app, kFound, id, (LPARAM)new std::wstring(json));
+        };
+        const std::wstring head = L"{\"id\":" + std::to_wstring(search) + L",";
+        ULONGLONG last = GetTickCount64();
+        bool wrapped = false;
+        const int64_t at = text::Find(file, e, bom, forward, from, query, *stop, [&](double part) {
+            if (GetTickCount64() - last < 150) return;
+            last = GetTickCount64();
+            post(head + L"\"mode\":\"searching\",\"part\":" + std::to_wstring(part) + L"}");
+        }, wrapped);
+        if (at >= 0) post(head + L"\"mode\":\"found\",\"at\":" + std::to_wstring(at) + L",\"wrapped\":" + (wrapped ? L"true" : L"false") + L"}");
+        else post(head + L"\"mode\":\"none\"}");
+    }).detach();
+}
+
+static void SendChanged(Tab& t) {
+    std::error_code ec;
+    const uintmax_t size = fs::file_size(t.file, ec);
+    if (!ec && t.view) t.view->PostWebMessageAsJson((L"{\"mode\":\"changed\",\"size\":" + std::to_wstring(size) + L"}").c_str());
+}
+
 static void UpdateScriptSetting(Tab& t) {
     ComPtr<ICoreWebView2Settings> settings;
     if (t.view && SUCCEEDED(t.view->get_Settings(&settings)))
-        settings->put_IsScriptEnabled(!t.source && t.html.find("class=\"language-mermaid\"") != std::string::npos);
+        settings->put_IsScriptEnabled(t.big || (!t.source && t.html.find("class=\"language-mermaid\"") != std::string::npos));
 }
 
 static void RefreshPage(Page page) {
@@ -1370,6 +1441,25 @@ static void SetupView(Tab* tab) {
             HRESULT hr = g_env->CreateWebResourceResponse(s.Get(), status, status == 200 ? L"OK" : L"Not Found", headers, &resp);
             return FAILED(hr) ? hr : a->put_Response(resp.Get());
         }).Get(), &tk);
+    view->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+        [id](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) -> HRESULT {
+            Tab* t = FindTab(id);
+            LPWSTR msg = nullptr;
+            if (!t || !t->big || FAILED(a->TryGetWebMessageAsString(&msg))) return S_OK;
+            wchar_t mode = 0, dir = 0;
+            unsigned long long offset = 0, bytes = 0;
+            int search = 0, used = 0;
+            if (msg[0] == L's' && swscanf_s(msg, L"s %d %c %llu %n", &search, &dir, 1, &offset, &used) == 3 && used)
+                StartSearch(*t, search, dir == L'f', offset, msg + used);  // "s id f|b offset text"
+            else if (msg[0] == L'x' && t->stopSearch)  // stop searching
+                *t->stopSearch = true;
+            else if (msg[0] == L'o')  // the find box opened or closed
+                t->finding = msg[1] == L' ' && msg[2] == L'1';
+            else if (swscanf_s(msg, L"%c %llu %llu", &mode, 1, &offset, &bytes) == 3 && mode && wcschr(L"afbe", mode))
+                SendPart(*t, (char)mode, offset, bytes);
+            CoTaskMemFree(msg);
+            return S_OK;
+        }).Get(), &tk);
     view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* a) -> HRESULT {
             Tab* t = FindTab(id);
@@ -1489,7 +1579,15 @@ static void SetupView(Tab* tab) {
             UINT key; a->get_VirtualKey(&key);
             COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};
             a->get_PhysicalKeyStatus(&status);
+            const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
+            if (Tab* t = FindTab(id); t && t->big && t->view && !alt && ((ctrl && !shift && key == 'F') || (!ctrl && key == VK_F3))) {
+                a->put_Handled(TRUE);  // bigtext.js has its own find box, for the whole file
+                t->view->PostWebMessageAsJson(key == 'F' ? L"{\"mode\":\"find\"}" : shift ? L"{\"mode\":\"find\",\"dir\":\"b\"}" : L"{\"mode\":\"find\",\"dir\":\"f\"}");
+                return S_OK;
+            }
             Act action = KeyAction(key, status.WasKeyDown);
+            if (key == VK_ESCAPE)
+                if (Tab* t = FindTab(id); t && t->finding) action = Act::None;  // closes the find box instead
             if (action != Act::None) {
                 a->put_Handled(TRUE);
                 PostMessageW(g_app, kAction, (WPARAM)action, id);  // not here: the tab may be closed
@@ -1768,7 +1866,11 @@ static void RefreshAll() {
     for (auto& p : g_tabs) {
         Tab& t = *p;
         std::string old = t.html;
-        if (!Render(t) || t.html == old || !t.view) continue;
+        if (!Render(t) || !t.view) continue;
+        if (t.html == old) {
+            if (t.big) SendChanged(t);  // bigtext.js loads what is new
+            continue;
+        }
         UpdateScriptSetting(t);
         if (t.page == Page::File && TypeOf(t.file).kind == Kind::Log) {  // keep following the end if it was shown
             const int id = t.id;
@@ -1820,6 +1922,11 @@ static LRESULT CALLBACK AppProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case kAction:
         DoAction(FindTab((int)lp), (Act)wp);
         return 0;
+    case kFound: {
+        std::unique_ptr<std::wstring> json((std::wstring*)lp);
+        if (Tab* t = FindTab((int)wp); t && t->big && t->view) t->view->PostWebMessageAsJson(json->c_str());
+        return 0;
+    }
     case kOpenTab: {
         std::unique_ptr<fs::path> p((fs::path*)lp);
         if (Tab* t = FindTab((int)wp)) {

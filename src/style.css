@@ -87,3 +87,18 @@ table.mdv-csv td.num{text-align:right;font-variant-numeric:tabular-nums}
 table.mdv-csv tbody tr:nth-child(even){background:color-mix(in srgb,var(--soft) 50%,transparent)}
 .mdv-note{color:color-mix(in srgb,var(--fg) 65%,transparent);font-size:.9em}
 main.mdv-source>.mdv-note{margin:16px 32px 0}
+/* Big text files, shown a part at a time, with a scroll bar for the whole file */
+main.mdv-big{position:fixed;inset:0;padding:0}
+#mdv-lines{position:absolute;inset:0 14px 0 0;max-width:none;margin:0;padding:24px 32px;overflow-y:scroll;scrollbar-width:none;white-space:pre-wrap;overflow-wrap:anywhere;background:none;border-radius:0;outline:none}
+#mdv-bar{position:absolute;top:0;right:0;bottom:0;width:14px;background:var(--soft)}
+#mdv-thumb{position:absolute;left:3px;right:3px;border-radius:4px;background:color-mix(in srgb,var(--fg) 28%,transparent)}
+#mdv-thumb:hover,#mdv-thumb.drag{background:color-mix(in srgb,var(--fg) 45%,transparent)}
+/* Find in a big text file */
+#mdv-find{position:fixed;top:8px;right:28px;display:flex;align-items:center;gap:4px;padding:6px 6px 6px 10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgb(0 0 0/.18);font:13px system-ui,sans-serif;z-index:10}
+#mdv-find[hidden]{display:none}
+#mdv-find input{width:220px;border:0;outline:none;background:none;color:var(--fg);font:inherit}
+#mdv-find span{min-width:9em;color:color-mix(in srgb,var(--fg) 60%,transparent);text-align:right;white-space:nowrap}
+#mdv-find button{width:28px;height:28px;border:0;border-radius:4px;background:none;color:var(--fg);font:inherit;cursor:pointer}
+#mdv-find button:hover{background:var(--soft)}
+::highlight(mdv-find-all){background-color:#fde68a;color:#000}
+::highlight(mdv-find-now){background-color:#f59e0b;color:#000}

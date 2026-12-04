@@ -37,4 +37,8 @@ Press Ctrl+U to see a table as text.
 
 ## Big files
 
-Run `make-big-files.ps1` to make `big.log` (6 MB) and `big.csv` (100,000 rows) in a `generated` folder here. Downlook shows the end of the log, the start of other big files, and the first 20,000 rows of a table.
+Run `make-big-files.ps1` to make `big.log` (6 MB) and `big.csv` (100,000 rows) in a `generated` folder here.
+
+Text files over 1 MB open at once however big they are: Downlook only reads the part you look at, plus a little above and below, and reads more as you scroll. The scroll bar on the right is for the whole file, so dragging it jumps anywhere. Ctrl+Home and Ctrl+End go to the start and the end. Ctrl+F searches the whole file, not only the part that is loaded: Enter and F3 find the next match, Shift+Enter and Shift+F3 the one before. A big log opens at its end and follows it as it grows.
+
+Tables show their first 20,000 rows.
