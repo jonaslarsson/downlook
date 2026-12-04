@@ -11,6 +11,10 @@ namespace install {
 
 inline const wchar_t* kProgId = L"Downlook.md";
 inline const wchar_t* kExtensions[] = {L".md", L".markdown", L".mdown", L".mkd"};
+inline const wchar_t* kTextProgId = L"Downlook.txt";
+// Other formats Downlook can show: offered under "Open with", never taken over
+inline const wchar_t* kTextExtensions[] = {L".txt", L".log", L".json", L".yaml", L".yml", L".toml", L".ini", L".cfg", L".conf",
+                                           L".xml", L".csv", L".tsv", L".mmd", L".mermaid", L".diff", L".patch"};
 
 inline std::wstring ExePath() {
     std::wstring s(32768, 0);
@@ -44,6 +48,12 @@ inline bool Register(HKEY root) {
     for (auto e : kExtensions)
         ok = ok && Set(root, caps + L"\\FileAssociations", e, kProgId) &&
              Set(root, std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids", kProgId, L"");
+    const std::wstring text = std::wstring(L"Software\\Classes\\") + kTextProgId;
+    ok = ok && Set(root, text, nullptr, L"Text document") && Set(root, text + L"\\DefaultIcon", nullptr, icon) &&
+         Set(root, text + L"\\shell\\open\\command", nullptr, Command());
+    for (auto e : kTextExtensions)
+        ok = ok && Set(root, caps + L"\\FileAssociations", e, kTextProgId) &&
+             Set(root, std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids", kTextProgId, L"");
     ok = ok && Set(root, L"Software\\RegisteredApplications", L"Downlook", caps);
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     return ok;
@@ -55,6 +65,9 @@ inline void Unregister(HKEY root) {
     for (auto e : kExtensions)
         RegDeleteKeyValueW(root, (std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids").c_str(), kProgId);
     RegDeleteTreeW(root, (std::wstring(L"Software\\Classes\\") + kProgId).c_str());
+    for (auto e : kTextExtensions)
+        RegDeleteKeyValueW(root, (std::wstring(L"Software\\Classes\\") + e + L"\\OpenWithProgids").c_str(), kTextProgId);
+    RegDeleteTreeW(root, (std::wstring(L"Software\\Classes\\") + kTextProgId).c_str());
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
@@ -79,6 +92,11 @@ inline std::string CurrentProgram() {
     if (!_wcsicmp(exe.c_str(), ExePath().c_str()))
         return "<p>&#10003; <code>.md</code> files open with this copy of Downlook:<br><code>" + Escape(exe) + "</code></p>";
     return "<p><code>.md</code> files now open with:<br><code>" + Escape(exe) + "</code></p>";
+}
+
+// Registrations from before Downlook could show other formats lack them.
+inline bool HasText(HKEY root) {
+    return !RegGetValueW(root, L"Software\\Downlook\\Capabilities\\FileAssociations", L".csv", RRF_RT_REG_SZ, nullptr, nullptr, nullptr);
 }
 
 // True if this copy was registered for all users by the installer.

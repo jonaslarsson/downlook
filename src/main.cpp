@@ -19,6 +19,7 @@ namespace Gdiplus { using std::min; using std::max; }  // gdiplus.h needs them, 
 #include "md4c-html.h"
 #include "copy.h"
 #include "install.h"
+#include "text.h"
 #include "toc.h"
 
 using namespace Microsoft::WRL;
@@ -61,6 +62,8 @@ struct Tab {
     Page page = Page::File;
     fs::path file;        // empty for a built-in page
     bool source = false;  // shows the Markdown source
+    bool binary = false;  // the file is not text
+    bool follow = false;  // a log that stays scrolled to its end while it grows
     bool creating = false;
     std::string html;
     ComPtr<ICoreWebView2Controller> controller;
@@ -163,6 +166,87 @@ static std::string TakeFrontMatter(std::string& md) {
     return {};
 }
 
+// How a file is shown, from its name. Other files are shown as text, if they look like text.
+enum class Kind { Markdown, Diagram, Table, Code, Text, Log };
+struct FileType { Kind kind = Kind::Text; const char* language = nullptr; };  // a highlight.js language for Code
+
+static bool Known(const fs::path& p, FileType* type = nullptr) {
+    static const struct { const wchar_t* ext; FileType type; } types[] = {
+        {L".md", {Kind::Markdown}}, {L".markdown", {Kind::Markdown}}, {L".mdown", {Kind::Markdown}}, {L".mkd", {Kind::Markdown}},
+        {L".mmd", {Kind::Diagram}}, {L".mermaid", {Kind::Diagram}},
+        {L".csv", {Kind::Table}}, {L".tsv", {Kind::Table}},
+        {L".json", {Kind::Code, "json"}}, {L".yaml", {Kind::Code, "yaml"}}, {L".yml", {Kind::Code, "yaml"}},
+        {L".toml", {Kind::Code, "ini"}}, {L".ini", {Kind::Code, "ini"}}, {L".cfg", {Kind::Code, "ini"}},
+        {L".conf", {Kind::Code, "ini"}}, {L".xml", {Kind::Code, "xml"}}, {L".diff", {Kind::Code, "diff"}},
+        {L".patch", {Kind::Code, "diff"}}, {L".txt", {Kind::Text}}, {L".log", {Kind::Log}},
+    };
+    for (auto& e : types)
+        if (!_wcsicmp(p.extension().c_str(), e.ext)) {
+            if (type) *type = e.type;
+            return true;
+        }
+    if (type) *type = {};
+    return false;
+}
+
+static FileType TypeOf(const fs::path& p) {
+    FileType type;
+    Known(p, &type);
+    return type;
+}
+
+static bool IsMarkdown(const fs::path& p) { return TypeOf(p).kind == Kind::Markdown; }
+
+// Files that links in a document may open in Downlook. Any file can be opened from Explorer or dropped.
+static bool Viewable(const fs::path& p) { return Known(p); }
+
+static std::string Megabytes(uintmax_t bytes) {
+    char s[32];
+    snprintf(s, sizeof s, "%.1f MB", bytes / 1048576.0);
+    return s;
+}
+
+// Shows a file that is not Markdown: as text, highlighted code, a table, or a diagram (returned in md).
+// Returns true when t.html is done.
+static bool RenderOther(Tab& t, const FileType& type, const std::string& head, std::string& md, bool& ok) {
+    uintmax_t size = 0;
+    bool cut = false;
+    ok = text::Read(t.file, type.kind == Kind::Log, md, size, cut);
+    if (!ok) return false;
+    t.binary = !text::ToUtf8(md);
+    if (t.binary) {
+        t.html = head + "<main><h1>" + Escape(text::Utf8(t.file.filename().c_str(), (int)t.file.filename().native().size())) + "</h1>"
+                 "<p>This is a binary file. Downlook can only show text files.</p></main></body></html>";
+        return true;
+    }
+    std::string note;
+    if (cut)
+        note = "<p class=\"mdv-note\">This file is " + Megabytes(size) + ". Showing the " +
+               (type.kind == Kind::Log ? "last " : "first ") + Megabytes(text::kMaxBytes) + ".</p>";
+    if (type.kind == Kind::Diagram && !t.source) {
+        md = "```mermaid\n" + md + "\n```\n";
+        return false;
+    }
+    if (type.kind == Kind::Table && !t.source) {
+        bool rowsCut = false;
+        std::string table = text::Table(md, !_wcsicmp(t.file.extension().c_str(), L".tsv") ? '\t' : text::Separator(md),
+                                        [](const std::string& s) { return Escape(s); }, 20000, rowsCut);
+        if (rowsCut) note += "<p class=\"mdv-note\">Showing the first 20,000 rows.</p>";
+        t.html = head + "<main class=\"mdv-wide\">" + note + table + "</main></body></html>";
+        return true;
+    }
+    if (type.kind == Kind::Code) {
+        if (!strcmp(type.language, "json") && text::Minified(md)) md = text::IndentJson(md);
+        if (md.size() < (1 << 20)) {  // highlighting is too slow for very big files
+            t.html = head + "<main class=\"mdv-source\">" + note + "<pre><code class=\"language-" + type.language + "\">" +
+                     Escape(md) + "</code></pre></main></body></html>";
+            return true;
+        }
+    }
+    t.html = head + "<main class=\"mdv-source\">" + note + "<pre class=\"mdv-text\">" + Escape(md) + "</pre></main></body></html>";
+    return true;
+}
+
 static std::string SettingsHtml() {
     auto option = [](bool on, const char* href, const char* text) {
         return std::string("<a class=\"mdv-option") + (on ? " on" : "") + "\" href=\"" + href + "\">" + text + "</a>";
@@ -192,12 +276,16 @@ static bool Render(Tab& t) {
     }
     std::string md;
     bool ok = true;
+    const FileType type = TypeOf(t.file);
+    t.binary = false;
     if (t.page == Page::Readme) {
         md = Resource(11);
-    } else {
+    } else if (type.kind == Kind::Markdown) {
         std::ifstream in(t.file, std::ios::binary);
         ok = in.is_open();
         md.assign(std::istreambuf_iterator<char>(in), {});
+    } else if (RenderOther(t, type, head, md, ok)) {
+        return true;
     }
     if (!ok) {
         if (!t.html.empty()) return false;  // keep showing the last good version
@@ -461,20 +549,14 @@ static fs::path LocalFile(const std::wstring& uri, const fs::path& doc) {
     return p;
 }
 
-static bool IsMarkdown(const fs::path& p) {
-    for (auto e : {L".md", L".markdown", L".mdown", L".mkd"})
-        if (!_wcsicmp(p.extension().c_str(), e)) return true;
-    return false;
-}
-
-// A Markdown file dragged onto the page from Explorer, as a new fs::path; null if not allowed.
+// A file dragged onto the page from Explorer, as a new fs::path; null if not allowed.
 static fs::path* DroppedFile(PCWSTR uri, const fs::path& doc) {
     wchar_t buf[4096];
     DWORD n = ARRAYSIZE(buf);
     if (FAILED(PathCreateFromUrlW(uri, buf, &n, 0))) return nullptr;
     fs::path p = fs::path(buf).lexically_normal();
     std::error_code ec;
-    if (p.native().find(L':', 2) != std::wstring::npos || !Reachable(p, doc) || !IsMarkdown(p) || !fs::is_regular_file(p, ec))
+    if (p.native().find(L':', 2) != std::wstring::npos || !Reachable(p, doc) || !fs::is_regular_file(p, ec))
         return nullptr;
     return new fs::path(p);
 }
@@ -560,6 +642,12 @@ static std::wstring Title(const Tab* t) {
     case Page::Licenses: return L"Licenses";
     default: return t->file.filename().wstring();
     }
+}
+
+// Markdown, diagrams and tables have a formatted view and a source view.
+static bool HasSource(const Tab* t) {
+    const Kind k = TypeOf(t->file).kind;
+    return t->page == Page::File && !t->binary && (k == Kind::Markdown || k == Kind::Diagram || k == Kind::Table);
 }
 
 static void InvalidateStrip(Frame* f) {
@@ -806,6 +894,7 @@ static void SetFile(Tab& t, const fs::path& file) {
     static std::set<std::wstring> watched;
     t.file = file;
     t.source = false;
+    t.follow = TypeOf(file).kind == Kind::Log;  // logs open at their end
     t.html.clear();
     if (!t.file.empty() && watched.insert(t.file.parent_path()).second) {
         auto* folder = new fs::path(t.file.parent_path());
@@ -819,6 +908,7 @@ static void SetFile(Tab& t, const fs::path& file) {
 }
 
 static void ToggleSource(Tab* t) {
+    if (!HasSource(t)) return;
     t->source = !t->source;
     t->html.clear();
     Render(*t);
@@ -1172,7 +1262,7 @@ static void TabMenu(Frame* f, Tab* t, POINT s) {
     const int id = t->id;
     const bool many = f->tabs.size() > 1;
     HMENU m = CreatePopupMenu();
-    AppendMenuW(m, MF_STRING, 1, t->source ? L"View formatted\tCtrl+U" : L"View source\tCtrl+U");
+    AppendMenuW(m, MF_STRING | (HasSource(t) ? 0 : MF_GRAYED), 1, t->source ? L"View formatted\tCtrl+U" : L"View source\tCtrl+U");
     AppendMenuW(m, MF_STRING | (many ? 0 : MF_GRAYED), 2, L"Move to new window");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, 3, L"Close tab\tCtrl+W");
@@ -1293,10 +1383,10 @@ static void SetupView(Tab* tab) {
                             : base == kLicensesPage ? Page::Licenses : Page::File;
             if (page != Page::File ? t->page == page : t->page == Page::File && !p.empty() && !_wcsicmp(p.c_str(), t->file.c_str())) {
                 // reload, or a link within the page
-            } else if (IsMarkdown(p) && fs::is_regular_file(p, ec)) {
             } else if (page != Page::File) {  // a link to a built-in page
                 a->put_Cancel(TRUE);
                 if (user) PostMessageW(g_app, kOpenPage, (WPARAM)page, id);
+            } else if (Viewable(p) && fs::is_regular_file(p, ec)) {
                 SetFile(*t, p);
                 UpdateScriptSetting(*t);
             } else {
@@ -1332,7 +1422,7 @@ static void SetupView(Tab* tab) {
             std::error_code ec;
             if (!_wcsnicmp(uri, L"file:", 5)) {
                 if (fs::path* d = DroppedFile(uri, t->file)) PostMessageW(g_app, kOpenDropped, id, (LPARAM)d);
-            } else if (user && IsMarkdown(p) && fs::is_regular_file(p, ec)) {  // Ctrl+click or middle click
+            } else if (user && Viewable(p) && fs::is_regular_file(p, ec)) {  // Ctrl+click or middle click
                 PostMessageW(g_app, kOpenTab, id, (LPARAM)new fs::path(p));
             } else if (user && !p.empty()) {
                 PostMessageW(g_app, kRevealFile, 0, (LPARAM)new fs::path(p));
@@ -1378,13 +1468,14 @@ static void SetupView(Tab* tab) {
                     if (target && SUCCEEDED(target->get_HasLinkUri(&hasLink)) && hasLink && SUCCEEDED(target->get_LinkUri(&link))) {
                         fs::path p = LocalFile(link, t->file);
                         std::error_code ec;
-                        if (IsMarkdown(p) && fs::is_regular_file(p, ec))
+                        if (Viewable(p) && fs::is_regular_file(p, ec))
                             add(i, L"Open link in new tab", COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
                                 [id, p] { PostMessageW(g_app, kOpenTab, id, (LPARAM)new fs::path(p)); });
                         CoTaskMemFree(link);
                     }
                     break;
                 }
+                if (!HasSource(t)) return S_OK;
                 items->get_Count(&n);
                 add(n, L"", COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR, [] {});
                 add(n + 1, t->source ? L"View formatted" : L"View source", COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
@@ -1426,6 +1517,7 @@ static void SetupView(Tab* tab) {
                 std::ofstream(log, std::ios::app) << "ok=" << ok << " window=" << g_windowMs << " content=" << MsSinceProcessStart() << g_stages << "\n";
                 if (!GetEnvironmentVariableW(L"MDV_STAY", log, MAX_PATH)) PostMessageW(t->frame->wnd, WM_CLOSE, 0, 0);
             }
+            if (t->follow) t->view->ExecuteScript(L"scrollTo(0, document.documentElement.scrollHeight)", nullptr);
             if (t->frame->active == t && GetForegroundWindow() == t->frame->wnd)
                 t->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             return S_OK;
@@ -1676,8 +1768,19 @@ static void RefreshAll() {
     for (auto& p : g_tabs) {
         Tab& t = *p;
         std::string old = t.html;
-        if (Render(t) && t.html != old && t.view) {
-            UpdateScriptSetting(t);
+        if (!Render(t) || t.html == old || !t.view) continue;
+        UpdateScriptSetting(t);
+        if (t.page == Page::File && TypeOf(t.file).kind == Kind::Log) {  // keep following the end if it was shown
+            const int id = t.id;
+            t.view->ExecuteScript(L"innerHeight + scrollY >= document.documentElement.scrollHeight - 40",
+                Callback<ICoreWebView2ExecuteScriptCompletedHandler>([id](HRESULT, LPCWSTR result) -> HRESULT {
+                    if (Tab* t = FindTab(id)) {
+                        t->follow = result && !wcscmp(result, L"true");
+                        t->view->Reload();
+                    }
+                    return S_OK;
+                }).Get());
+        } else {
             t.view->Reload();
         }
     }
@@ -1846,6 +1949,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
             return S_OK;
         }).Get());
     if (FAILED(hr)) Fail(hr);
+    if (install::GetState(HKEY_CURRENT_USER) == install::State::Yes && !install::HasText(HKEY_CURRENT_USER))
+        install::Register(HKEY_CURRENT_USER);  // registered by an older version: add .txt
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     return 0;

@@ -79,3 +79,11 @@ main.mdv-source>pre.mdv-text{font-size:.9em}
 .mdv-option::before{content:"";display:inline-block;box-sizing:border-box;width:16px;height:16px;margin-right:10px;vertical-align:-3px;border:2px solid var(--line);border-radius:50%}
 .mdv-option:hover::before{border-color:var(--link)}
 .mdv-option.on::before{border:5px solid var(--link)}
+/* Tables from CSV files, and notes about cut files */
+main.mdv-wide>*{max-width:none}
+table.mdv-csv{display:table;font-size:.9em;margin:0}
+table.mdv-csv th{position:sticky;top:0;background:var(--soft);text-align:left;white-space:nowrap}
+table.mdv-csv td.num{text-align:right;font-variant-numeric:tabular-nums}
+table.mdv-csv tbody tr:nth-child(even){background:color-mix(in srgb,var(--soft) 50%,transparent)}
+.mdv-note{color:color-mix(in srgb,var(--fg) 65%,transparent);font-size:.9em}
+main.mdv-source>.mdv-note{margin:16px 32px 0}

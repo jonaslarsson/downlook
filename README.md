@@ -26,6 +26,8 @@ Windows does not let a program make itself the default, so step 4 is up to you. 
 
 From then on, just double-click a `.md` file. Press `Esc` to close it. Files you open while Downlook is running open as tabs in the window you used last, or in new windows if you choose that in the settings.
 
+Downlook can also show other text files (see below). It is offered under **Open with** for them, but does not take them over.
+
 ## Features
 
 - GitHub-style Markdown: tables, task lists, footnotes and note boxes
@@ -34,6 +36,12 @@ From then on, just double-click a `.md` file. Press `Esc` to close it. Files you
 - Index sidebar
 - Tabs: drag a tab to move it, out of the window to give it its own window, or onto another Downlook window to join it
 - The Markdown source, one key away
+- Other text files too:
+  - text and logs (`.txt`, `.log`), where a log opens at its end and follows it as it grows
+  - data and settings with colors (`.json`, `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.xml`), with one-line JSON laid out
+  - tables from `.csv` and `.tsv` files
+  - Mermaid diagrams (`.mmd`, `.mermaid`) and diffs (`.diff`, `.patch`)
+  - any other file dropped onto the window, if it looks like text
 - Reloads when the file changes
 - Follows links between Markdown files
 - Light and dark mode
