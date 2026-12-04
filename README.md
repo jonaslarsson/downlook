@@ -23,7 +23,7 @@ Then make it the default:
 
 Windows does not let a program make itself the default, so step 3 is up to you. The register button only affects your own user account and needs no administrator rights.
 
-From then on, just double-click a `.md` file. Press `Esc` to close it.
+From then on, just double-click a `.md` file. Press `Esc` to close it. Files you open while Downlook is running open as tabs in the window you used last.
 
 ## Features
 
@@ -31,6 +31,8 @@ From then on, just double-click a `.md` file. Press `Esc` to close it.
 - Code colors and copy buttons
 - Mermaid diagrams and math, which work offline
 - Index sidebar
+- Tabs: drag a tab to move it, out of the window to give it its own window, or onto another Downlook window to join it
+- The Markdown source, one key away
 - Reloads when the file changes
 - Follows links between Markdown files
 - Light and dark mode
@@ -42,11 +44,15 @@ Scripts inside documents and images from the web are blocked.
 
 | Key | Action |
 |---|---|
-| `Esc` | Close |
+| `Esc` or `Ctrl` + `W` | Close the tab |
+| `Ctrl` + `Tab` / `Ctrl` + `Shift` + `Tab` | Next / previous tab |
+| `Ctrl` + `1` ... `9` | Go to a tab (`9` is the last one) |
+| `Ctrl` + `U` | Show the Markdown source, or the formatted page |
 | `F9` | Show or hide the index |
 | `Ctrl` + `F` | Find |
 | `Ctrl` + `+` / `-` / `0` | Zoom in / out / reset |
 | `Alt` + `Left` / `Right` | Back / forward |
+| `Ctrl` + click | Open a link in a new tab |
 | `Ctrl` + `P` | Print |
 | `F1` | Show licenses |
 
