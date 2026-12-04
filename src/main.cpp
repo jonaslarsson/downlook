@@ -1716,7 +1716,7 @@ static void SetupView(Tab* tab) {
                 if (!HasSource(t)) return S_OK;
                 items->get_Count(&n);
                 add(n, L"", COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR, [] {});
-                add(n + 1, t->source ? L"View formatted" : L"View source", COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                add(n + 1, t->source ? L"View formatted (Ctrl+U)" : L"View source (Ctrl+U)", COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
                     [id] { PostMessageW(g_app, kAction, (WPARAM)Act::Source, id); });
                 return S_OK;
             }).Get(), &tk);
