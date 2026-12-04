@@ -1,37 +1,28 @@
-# Draws src\app.ico. Run this again after changing the design.
-Add-Type -AssemblyName System.Drawing
+# Makes src\app.ico from an SVG drawing, using Inkscape to draw each size.
+#   .\make-icon.ps1                  draws tools\icon.svg
+#   .\make-icon.ps1 -Svg other.svg   draws another design, and keeps it as tools\icon.svg
+param([string]$Svg = "$PSScriptRoot\icon.svg")
+$ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
+
+$inkscape = (Get-Command inkscape -ErrorAction SilentlyContinue).Source
+if (-not $inkscape) { $inkscape = "$env:ProgramFiles\Inkscape\bin\inkscape.exe" }
+if (-not (Test-Path $inkscape)) { throw "Inkscape is needed to draw the icon: https://inkscape.org" }
+
+$Svg = (Resolve-Path $Svg).Path
+if ($Svg -ne (Join-Path $PSScriptRoot "icon.svg")) { Copy-Item $Svg (Join-Path $PSScriptRoot "icon.svg") }
+
+$tmp = Join-Path ([IO.Path]::GetTempPath()) "downlook-icon"
+New-Item -ItemType Directory -Force $tmp | Out-Null
 $images = @()
-
 foreach ($s in $sizes) {
-    $bmp = New-Object Drawing.Bitmap $s, $s
-    $g = [Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = 'AntiAlias'
-    $u = $s / 32.0
-    $pt = { param($x, $y) New-Object Drawing.PointF ([single]($x * $u)), ([single]($y * $u)) }
-
-    # Page with a folded corner
-    $page = New-Object Drawing.Drawing2D.GraphicsPath
-    $page.AddPolygon([Drawing.PointF[]]@((& $pt 4 1), (& $pt 20 1), (& $pt 28 9), (& $pt 28 31), (& $pt 4 31)))
-    $g.FillPath((New-Object Drawing.SolidBrush ([Drawing.Color]::White)), $page)
-    $g.DrawPath((New-Object Drawing.Pen ([Drawing.Color]::FromArgb(120, 130, 145)), ([single][math]::Max(1, 1.2 * $u))), $page)
-    $g.FillPolygon((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(190, 200, 212))),
-        [Drawing.PointF[]]@((& $pt 20 1), (& $pt 20 9), (& $pt 28 9)))
-
-    # Blue band with a white M
-    $g.FillRectangle((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(9, 105, 218))),
-        [single](1 * $u), [single](12 * $u), [single](30 * $u), [single](15 * $u))
-    $pen = New-Object Drawing.Pen ([Drawing.Color]::White), ([single](3 * $u))
-    $pen.LineJoin = 'Miter'
-    $g.DrawLines($pen, [Drawing.PointF[]]@((& $pt 9 25), (& $pt 9 15.5), (& $pt 16 22), (& $pt 23 15.5), (& $pt 23 25)))
-    $g.Dispose()
-
-    $ms = New-Object IO.MemoryStream
-    $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Png)
-    $images += , $ms.ToArray()
-    $bmp.Dispose()
+    $png = Join-Path $tmp "$s.png"
+    & $inkscape $Svg --export-type=png "--export-filename=$png" -w $s -h $s 2>$null | Out-Null
+    if (-not (Test-Path $png)) { throw "Inkscape did not draw the $s x $s image" }
+    $images += , [IO.File]::ReadAllBytes($png)
 }
+Remove-Item -Recurse -Force $tmp
 
 $out = New-Object IO.MemoryStream
 $w = New-Object IO.BinaryWriter $out
@@ -46,3 +37,4 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 }
 foreach ($img in $images) { $w.Write([byte[]]$img) }
 [IO.File]::WriteAllBytes("$root\src\app.ico", $out.ToArray())
+"Wrote src\app.ico from $Svg"
